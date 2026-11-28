@@ -89,7 +89,11 @@ When you write a guard, ask what a wrong thing that passes it would look like.
 - Plain language in user-facing strings, comments and commit messages. No middle-dot meta strings
   (`A · B · C`), no tracked-out all-caps labels, no hype.
 - Comments say *why*, not *what*. The ones worth keeping record a decision or a trap.
-- Every interactive element: a visible focus state, a 44px minimum target, an accessible name.
+- Every interactive element: a visible focus state, a 44px minimum target, an accessible name,
+  and the shared press treatment. One rule at the end of the stylesheet covers `.bar button`,
+  `.row`, `.cta`, `.opt`, `.inrow button`, `.warn button` and `.jot`; a new control either uses
+  one of those classes or sits inside one of those containers, or it will feel dead on a phone.
+  `scripts/e2e_ui.py` presses one of each and asserts the transform actually changes.
 - Run the full end-to-end suite before pushing UI changes; it catches real regressions:
 
       cd backend && STORE=memory DEBUG=true API_TOKEN=testtok python -m uvicorn app.main:app --port 8765

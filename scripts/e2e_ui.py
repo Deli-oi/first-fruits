@@ -292,6 +292,48 @@ async def main() -> int:
         await pg.wait_for_timeout(300)
         check("the label is on the issue screen too", "Sample content, not your issue" in await pg.inner_text("#app"))
 
+        # --- every tappable thing must visibly give way under a press
+        print("press feedback")
+
+        async def pressed_transform(selector: str) -> str:
+            el = pg.locator(selector).first
+            await el.wait_for(state="visible", timeout=5000)
+            await el.scroll_into_view_if_needed()
+            box = await el.bounding_box()
+            if not box:
+                return f"no box for {selector}"
+            await pg.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            await pg.mouse.down()
+            await pg.wait_for_timeout(90)
+            t = await el.evaluate("e => getComputedStyle(e).transform")
+            await pg.mouse.up()
+            return t
+
+        await pg.evaluate("localStorage.removeItem('wk'); boot()")
+        await pg.wait_for_timeout(1200)
+        await pg.evaluate("go('home')")   # rows only exist on the folder list
+        await pg.wait_for_timeout(400)
+        for name, sel in (
+            ("list row", ".row"),
+            ("banner button", ".warn button"),
+            ("note button", ".jot"),
+        ):
+            t = await pressed_transform(sel)
+            check(f"{name} moves on press", t not in ("none", "matrix(1, 0, 0, 1, 0, 0)"), t)
+
+        await pg.evaluate("go('settings')")
+        await pg.wait_for_timeout(400)
+        for name, sel in (("primary button", ".cta"), ("show toggle", ".inrow button"), ("back button", ".bar button")):
+            t = await pressed_transform(sel)
+            check(f"{name} moves on press", t not in ("none", "matrix(1, 0, 0, 1, 0, 0)"), t)
+
+        # and a row that is only text must not pretend to be pressable
+        await pg.evaluate("go('mail')")
+        await pg.wait_for_timeout(400)
+        if await pg.locator(".row.static").count():
+            t = await pressed_transform(".row.static")
+            check("static rows stay still", t in ("none", "matrix(1, 0, 0, 1, 0, 0)"), t)
+
         await pg.screenshot(path="/tmp/ui_settings.png", full_page=True)
         check("no script errors", not errors, "; ".join(errors[:3]))
         print(f"  note  {len(requests)} failed requests, expected from the wrong-token check")

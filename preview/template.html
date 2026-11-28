@@ -51,7 +51,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(-
 .bar button{min-height:44px;display:inline-flex;align-items:center;gap:6px;
   background:none;border:0;color:var(--oxblood);font:inherit;font-size:17px;padding:6px 8px;cursor:pointer}
 .bar button:hover{color:var(--ink)}
-.bar button:active{opacity:.6}
+.bar button:active{color:var(--ink)}
 .bar .state{color:var(--mute);font-size:15px;font-style:italic}
 .wrap{padding:0 22px calc(32px + env(safe-area-inset-bottom))}
 
@@ -179,6 +179,34 @@ h3{font-size:23px;margin:26px 0 6px;font-weight:600;text-wrap:balance}
 .checks .warn .m{color:var(--warn)}
 .checks .bad .m{color:var(--oxblood)}
 .checks .d{color:var(--mute);font-size:14px;font-style:italic;margin-top:2px}
+
+/* ---- one press feel for everything tappable ----
+   The colours already shifted on press, but nothing moved, and on a phone there is no hover
+   beforehand to confirm a target: the tap read as nothing happening. Everything you can press
+   now gives way slightly under the finger. Fast in, slower out, so it answers immediately.
+   The default grey tap flash is suppressed because this replaces it; without one or the other
+   there is no feedback at all. */
+.bar button,.row,.cta,.opt,.inrow button,.warn button,.jot{
+  -webkit-tap-highlight-color:transparent;
+  transform-origin:center;
+  transition:transform 150ms cubic-bezier(.2,.8,.3,1),background-color 150ms ease,
+             border-color 150ms ease,color 150ms ease,opacity 150ms ease;
+}
+.bar button:active,.cta:active,.opt:active,.inrow button:active,.warn button:active,.jot:active{
+  transform:scale(.96);
+  transition-duration:60ms;   /* in quickly, out at the slower rate above */
+}
+/* A full-width row shrinking by 4% looks rubbery, so it moves less for the same effect. */
+.row:active{transform:scale(.99);transition-duration:60ms}
+/* Rows that are only text, and controls that cannot be pressed, must not pretend otherwise. */
+.static:active,.cta[disabled]:active,.cta[aria-busy=true]:active,.opt[disabled]:active{transform:none}
+
+@media(prefers-reduced-motion:reduce){
+  .bar button,.row,.cta,.opt,.inrow button,.warn button,.jot{
+    transition:background-color 150ms ease,border-color 150ms ease,color 150ms ease}
+  .bar button:active,.row:active,.cta:active,.opt:active,
+  .inrow button:active,.warn button:active,.jot:active{transform:none}
+}
 </style></head><body><div id="app"></div>
 <script>
 const DATA=/*DATA*/null;
