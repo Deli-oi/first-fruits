@@ -21,6 +21,14 @@ jobs:
 
       - run: cd backend && pytest -q
 
+      # The page the backend serves is generated and committed, because the Railway build
+      # only uploads backend/. If it drifts from the template nobody notices until the
+      # hosted app is a version behind.
+      - name: the committed hosted page must match the template
+        run: |
+          cd preview && python build.py && cd ..
+          git diff --exit-code backend/app/static/index.html site/index.html
+
       # Prove the app can actually start. Tests exercise the routes through dependency
       # overrides and never run the lifespan, which is exactly where the deploy died.
       - name: the app must import and the scheduler must build

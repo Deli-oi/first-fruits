@@ -28,6 +28,15 @@ tpl=open("template.html").read()
 def out(path,d):open(path,"w").write(tpl.replace("/*DATA*/null",json.dumps(d)))
 out("../site/index.html",sample)
 
+# The copy the backend serves at its own origin. Same page, one flag: it takes its data from
+# relative paths and the cookie, so it needs no address and no token. Committed, because the
+# Railway build only has the backend directory.
+import copy as _copy, os as _os
+hosted=_copy.deepcopy(sample)
+hosted["preset"]={"same_origin":True}
+_os.makedirs("../backend/app/static",exist_ok=True)
+out("../backend/app/static/index.html",hosted)
+
 # --- everything the Home Screen install needs, written alongside the page
 import os,shutil
 os.makedirs("../site/assets",exist_ok=True)

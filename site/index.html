@@ -190,7 +190,15 @@ let live=false,liveErr='',result=null,checks=[],busy='';
 let srcs={};  // issue | day | tasks -> 'live' or a failure reason. Empty when no server is set.
 let view='home',unlocked=false,readDone=false,qi=0,answers=[],tries=0,sel=null,timer=null;
 
-const CFG=()=>{try{return JSON.parse(localStorage.getItem('wk')||'{}')}catch(e){return{}}};
+/* Served by the backend itself: the data is on this origin and the cookie from /go/<token>
+   is the credential, so there is nothing to configure and nothing to keep in sync between a
+   Safari tab and a Home Screen install. The GitHub Pages copy has no such luck and still
+   needs an address and a token. */
+const SAME=!!(DATA.preset&&DATA.preset.same_origin);
+const CFG=()=>{
+  if(SAME)return{url:'',token:'cookie',same:true};
+  try{return JSON.parse(localStorage.getItem('wk')||'{}')}catch(e){return{}}
+};
 let draft=null;
 /* The address can arrive three ways: already saved, baked into the build, or in the page's
    own #s= fragment, which is never sent to any server and keeps it off a public page. */
@@ -213,11 +221,13 @@ function host(u){try{return new URL(u).host}catch(e){return u}}
 
 async function api(path,opt,ms){
   const c=CFG();
-  if(!c.url)throw new Error('No server address saved yet.');
+  if(!c.url&&!c.same)throw new Error('No server address saved yet.');
   const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms||12000);
   try{
-    const r=await fetch(c.url+path,Object.assign({},opt,{signal:ac.signal,
-      headers:{Authorization:'Bearer '+(c.token||''),'Content-Type':'application/json'}}));
+    const h={'Content-Type':'application/json'};
+    if(!c.same)h.Authorization='Bearer '+(c.token||'');
+    const r=await fetch(c.url+path,Object.assign({},opt,{signal:ac.signal,headers:h,
+      credentials:c.same?'same-origin':'omit'}));
     if(!r.ok){const e=new Error(path+' returned '+r.status);e.status=r.status;throw e}
     return r;
   }catch(e){
@@ -232,11 +242,11 @@ const fmtDate=iso=>{try{return new Intl.DateTimeFormat(undefined,{weekday:'long'
 /* Each endpoint is checked on its own, so one gap never hides the rest. */
 async function loadLive(){
   const c=CFG();checks=[];
-  if(!c.url||!c.token){live=false;liveErr='';Object.assign(DATA,MOCK);return}
+  if(!c.same&&(!c.url||!c.token)){live=false;liveErr='';Object.assign(DATA,MOCK);return}
   let reachable=false;
   try{
     const ac=new AbortController(),t=setTimeout(()=>ac.abort(),8000);
-    const r=await fetch(c.url+'/health',{signal:ac.signal});clearTimeout(t);
+    const r=await fetch(c.url+'/health',{signal:ac.signal,credentials:c.same?'same-origin':'omit'});clearTimeout(t);
     reachable=r.ok;
     checks.push(r.ok?{k:'ok',n:'Server answers',d:host(c.url)}
       :{k:'bad',n:'Server answered '+r.status,d:'Check the address in Railway, then save again.'});
@@ -692,6 +702,13 @@ const localTime=iso=>{try{return new Intl.DateTimeFormat(undefined,{hour:'numeri
 
 /* ---- settings ---- */
 function settings(){
+  if(SAME)return bar('home')+`<div class="wrap note"><h1>Settings</h1>
+    <p class="sub">This copy is served by your own server, so there is nothing to connect.
+    Your data is on the same address as the app.</p>
+    <h2>Checks</h2><ul class="checks">${checks.length
+      ?checks.map(x=>`<li class="${x.k}"><span class="m" aria-hidden="true">${{ok:'\u2713',warn:'!',bad:'\u2715'}[x.k]}</span><div><div>${esc(x.n)}</div>${x.d?`<div class="d">${esc(x.d)}</div>`:''}</div></li>`).join('')
+      :'<li class="ok"><span class="m" aria-hidden="true">\u2713</span><div>Loaded from your server.</div></li>'}</ul>
+    <button type="button" class="cta ghost" onclick="boot()">Reload</button></div>`;
   const d=getDraft(),c=CFG(),saved=!!c.url;
   const marks={ok:'✓',warn:'!',bad:'✕'};
   return bar('home')+`<div class="wrap note">
@@ -761,7 +778,7 @@ function banner(){
      real one, and it has been mistaken for a real one. Say so on every screen, every time.
      Note that a Home Screen install has its own storage: connecting in Safari does not
      connect the installed app, and the other way round. */
-  if(!CFG().url)return `<div class="warn" role="status">
+  if(!CFG().url&&!SAME)return `<div class="warn" role="status">
     <strong>Sample content, not your issue.</strong>
     <div>No server is connected in this window. If you added the app to your Home Screen,
     that has separate storage and needs connecting on its own.</div>

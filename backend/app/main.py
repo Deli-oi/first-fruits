@@ -1,11 +1,12 @@
 import secrets
 from contextlib import asynccontextmanager
+from pathlib import Path
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import PlainTextResponse, StreamingResponse
+from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 
 from . import recall
 from .briefing import build_briefing
@@ -28,10 +29,22 @@ from .schedule import make_scheduler
 from .store import InMemoryStore, MongoStore, Store
 
 
-def require_token(authorization: str = Header(default="")) -> None:
-    # compare_digest, not ==: a plain comparison leaks the token's length and prefix by timing.
-    if not secrets.compare_digest(authorization, f"Bearer {get_settings().api_token}"):
-        raise HTTPException(status_code=401, detail="bad token")
+COOKIE = "wk_auth"
+
+
+def require_token(authorization: str = Header(default=""), wk_auth: str = Cookie(default="")) -> None:
+    """Either a bearer token or the cookie that /go/<token> sets.
+
+    The cookie exists so the app served from this host needs no setting up: open the link once
+    in a window and that window stays signed in. A Home Screen install has its own cookie jar,
+    same as its own storage, so opening the link there does the same job.
+
+    compare_digest, not ==: a plain comparison leaks the token's length and prefix by timing.
+    """
+    token = get_settings().api_token
+    if secrets.compare_digest(wk_auth, token) or secrets.compare_digest(authorization, f"Bearer {token}"):
+        return
+    raise HTTPException(status_code=401, detail="bad token")
 
 
 _memory = InMemoryStore()
@@ -73,6 +86,39 @@ app.add_middleware(
     allow_headers=["*"],
 )
 auth = [Depends(require_token)]
+
+
+STATIC = Path(__file__).parent / "static" / "index.html"
+
+
+@app.get("/go/{key}")
+def sign_in(key: str, request: Request) -> RedirectResponse:
+    """The one link. Open it in any browser or Home Screen install and that window is set up:
+    no server address to type, no token to paste, nothing to keep in sync between windows.
+
+    Whoever holds this link holds the data, exactly like the bearer token it carries, so it is
+    a bookmark and not something to post anywhere.
+    """
+    if not secrets.compare_digest(key, get_settings().api_token):
+        raise HTTPException(status_code=404, detail="not found")
+    r = RedirectResponse("/", status_code=303)
+    r.set_cookie(
+        COOKIE, get_settings().api_token, max_age=60 * 60 * 24 * 365,
+        httponly=True, samesite="lax",
+        # Secure on Railway, which is https. Not over plain http, or the browser drops the
+        # cookie silently and local development looks broken for no visible reason.
+        secure=request.url.scheme == "https",
+        path="/",
+    )
+    return r
+
+
+@app.get("/")
+def app_page() -> FileResponse:
+    """The app itself, served from the same origin as its data. No CORS, no stored address."""
+    if not STATIC.exists():
+        raise HTTPException(status_code=404, detail="the app page is not bundled in this build")
+    return FileResponse(STATIC, media_type="text/html")
 
 
 @app.get("/health")

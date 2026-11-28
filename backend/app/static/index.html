@@ -1,0 +1,820 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f6f0e3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d0b08" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="assets/icon-192.png">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Wake-Up">
+<title>Wake-Up</title>
+<style>
+:root{
+  --paper:#f6f0e3;--card:#fbf7ee;--ink:#1d1a16;--mute:#746a5a;--rule:#d9cdb6;
+  --oxblood:#6b1d2a;--brass:#8a6b2c;--ok:#2a5436;--warn:#8a5a12;
+  --press:#efe5cf;
+}
+@media(prefers-color-scheme:dark){
+  :root{
+    --paper:#15120d;--card:#1d1812;--ink:#ece3d2;--mute:#a2947d;--rule:#3a3129;
+    --oxblood:#8e2c3b;--brass:#c6a35a;--ok:#6f9f78;--warn:#d0a24a;--press:#272017;
+  }
+  html{color-scheme:dark}
+  html,body{background:#0d0b08}
+  /* On dark, the claret is a fill, never text: it has no contrast as a label. */
+  .bar button,.cta.ghost,.inrow button,.row .t small{color:var(--brass)}
+  .cta{color:#f6efdf}
+  .cta.ghost:hover{background:#2a211c}
+  .opt[aria-pressed=true]{background:#2c1f21;border-color:var(--brass)}
+  .badge{border-color:var(--brass);color:var(--brass)}
+  .checks .bad .m,.err{color:#e0808f}
+  .field input,.ta{background:#120f0b;color:var(--ink)}
+}
+*{box-sizing:border-box}
+html{color-scheme:light;-webkit-text-size-adjust:100%}
+@media(pointer:fine){html{overscroll-behavior:none}}
+html,body{margin:0;background:#e9e1cf;color:var(--ink);
+  font-family:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;
+  touch-action:manipulation}
+#app{max-width:460px;min-height:100svh;margin:0 auto;background:var(--paper)}
+@media(min-width:520px){#app{margin:24px auto;min-height:840px;border:1px solid var(--rule);box-shadow:0 18px 50px rgba(60,40,10,.12)}}
+
+/* one focus treatment for everything that takes focus */
+a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--brass);outline-offset:2px;border-radius:4px}
+
+.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:calc(10px + env(safe-area-inset-top)) 14px 2px;min-height:52px}
+.bar button{min-height:44px;display:inline-flex;align-items:center;gap:6px;
+  background:none;border:0;color:var(--oxblood);font:inherit;font-size:17px;padding:6px 8px;cursor:pointer}
+.bar button:hover{color:var(--ink)}
+.bar button:active{opacity:.6}
+.bar .state{color:var(--mute);font-size:15px;font-style:italic}
+.wrap{padding:0 22px calc(32px + env(safe-area-inset-bottom))}
+
+h1{font-size:34px;font-weight:600;letter-spacing:.2px;margin:4px 0 2px;text-wrap:balance}
+h2{font-size:17px;font-weight:600;font-style:italic;color:var(--ink);margin:30px 0 8px;
+  padding-bottom:6px;border-bottom:1px solid var(--rule)}
+h3{font-size:23px;margin:26px 0 6px;font-weight:600;text-wrap:balance}
+.sub{color:var(--mute);font-style:italic;font-size:16px;margin:0 0 14px;line-height:1.45}
+
+.list{background:var(--card);border:1px solid var(--rule);border-radius:12px;overflow:hidden}
+.row{display:block;width:100%;min-height:52px;text-align:left;background:none;border:0;
+  border-bottom:1px solid var(--rule);padding:13px 16px;font:inherit;color:inherit;cursor:pointer}
+.row:last-child{border-bottom:0}
+.row:hover{background:#f7efdd}
+.row:active{background:var(--press)}
+.row .t{font-weight:600;font-size:18px;display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.row .t span{min-width:0;overflow-wrap:break-word}
+.row .t small{flex:none;font-weight:400;color:var(--mute);font-size:14px;font-variant-numeric:tabular-nums}
+.row .p{color:var(--mute);font-size:15px;margin-top:3px;line-height:1.4;overflow-wrap:break-word}
+.static{cursor:default}
+.static:hover,.static:active{background:none}
+
+.lock{width:13px;height:13px;vertical-align:-1px;margin-left:6px;fill:none;stroke:var(--brass);stroke-width:1.8}
+.note p{font-size:18px;line-height:1.62;margin:0 0 14px;max-width:64ch}
+.kind{font-size:15px;color:var(--mute);font-style:italic;margin:0 0 10px}
+.rule{height:1px;background:var(--rule);margin:24px 0;border:0}
+.fig{margin:14px 0 18px;padding:14px;background:var(--card);border:1px solid var(--rule);border-radius:10px}
+.fig svg{display:block;max-width:100%;height:auto}
+
+.cta{display:block;width:100%;min-height:48px;margin-top:14px;padding:13px 16px;
+  border:1px solid var(--oxblood);background:var(--oxblood);color:#f8f3e6;border-radius:10px;
+  font:inherit;font-size:17px;cursor:pointer;transition:background-color .15s ease,color .15s ease}
+.cta:hover{background:#56141f}
+.cta:active{background:#43101a}
+.cta.ghost{background:none;color:var(--oxblood)}
+.cta.ghost:hover{background:#f1e4df}
+.cta.ghost:active{background:#e9d8d2}
+.cta[disabled]{opacity:.45;cursor:default;background:var(--oxblood)}
+.cta[aria-busy=true]{cursor:progress}
+
+.prog{height:3px;background:var(--rule);margin:12px 0 0}
+.prog i{display:block;height:100%;width:0;background:var(--brass)}
+@media(prefers-reduced-motion:no-preference){.prog i{transition:width .3s linear}}
+
+.q{font-size:21px;line-height:1.4;margin:10px 0 16px;text-wrap:pretty}
+.opt{display:block;width:100%;min-height:48px;text-align:left;padding:13px 16px;margin:0 0 10px;
+  background:var(--card);border:1px solid var(--rule);border-radius:10px;font:inherit;font-size:17px;
+  color:inherit;cursor:pointer}
+.opt:hover{border-color:var(--brass)}
+.opt:active{background:var(--press)}
+.opt[aria-pressed=true]{border-color:var(--oxblood);border-width:2px;background:#f3e6e2;font-weight:600}
+
+.tl{margin:0;padding:0;list-style:none}
+.tl li{display:grid;grid-template-columns:72px 1fr;gap:12px;padding:12px 0;border-bottom:1px solid var(--rule)}
+.tl li:last-child{border-bottom:0}
+.tl .tm{color:var(--mute);font-size:15px;font-variant-numeric:tabular-nums}
+.tl .ti{font-size:18px;font-weight:600;overflow-wrap:break-word}
+.tl .no{font-size:15px;color:var(--mute);font-style:italic;margin-top:2px}
+.tl .hold .ti{color:var(--brass)}
+.tl .clash .ti{color:var(--oxblood)}
+
+.chk{display:grid;grid-template-columns:26px 1fr;gap:10px;padding:13px 16px;border-bottom:1px solid var(--rule)}
+.chk:last-child{border-bottom:0}
+.chk .c{width:18px;height:18px;border-radius:50%;border:1.5px solid var(--brass);margin-top:4px}
+.chk.done .c{background:var(--ok);border-color:var(--ok)}
+.chk.done .tx{color:var(--mute);text-decoration:line-through}
+.chk .src{font-size:14px;color:var(--mute);font-style:italic;margin-top:2px}
+
+.badge{display:inline-block;font-size:13px;border:1px solid var(--oxblood);color:var(--oxblood);
+  padding:1px 8px;border-radius:20px;margin-left:8px;vertical-align:2px;font-style:italic}
+.big{font-size:54px;text-align:center;margin:30px 0 4px;font-weight:600;color:var(--oxblood);
+  font-variant-numeric:tabular-nums}
+.center{text-align:center}
+.empty{padding:20px 16px;color:var(--mute);font-style:italic;font-size:16px;text-align:center}
+
+/* ---- forms ---- */
+.field{padding:14px 16px;border-bottom:1px solid var(--rule)}
+.field:last-child{border-bottom:0}
+.field label{display:block;font-size:15px;font-weight:600;margin-bottom:6px}
+.field .hint{font-size:14px;color:var(--mute);font-style:italic;margin-top:7px;line-height:1.4}
+.field input{width:100%;min-height:44px;font:inherit;font-size:17px;color:var(--ink);
+  background:#fffdf7;border:1px solid var(--rule);border-radius:8px;padding:10px 12px}
+.field input::placeholder{color:#a79a85}
+.field input:focus{border-color:var(--brass)}
+.inrow{display:flex;gap:8px;align-items:stretch}
+.inrow input{flex:1;min-width:0}
+.inrow button{flex:none;min-width:72px;min-height:44px;font:inherit;font-size:16px;
+  background:none;border:1px solid var(--rule);border-radius:8px;color:var(--oxblood);cursor:pointer}
+.inrow button:hover{border-color:var(--brass)}
+.inrow button[aria-pressed=true]{background:var(--press)}
+.err{color:var(--oxblood);font-size:16px;line-height:1.45;margin:10px 0 0}
+.warn{margin:0 16px 10px;padding:12px 14px;border:1px solid var(--warn);border-radius:10px;
+  background:#fbf2de;color:#5a4208;font-size:15px;line-height:1.5}
+@media(prefers-color-scheme:dark){.warn{background:#2a2008;color:#e8d6a8}}
+.warn strong{display:block;margin-bottom:4px}
+.warn button{min-height:40px;margin:8px 10px 0 0;padding:8px 14px;font:inherit;font-size:15px;
+  background:none;border:1px solid currentColor;border-radius:8px;color:inherit;cursor:pointer}
+.pair{display:flex;gap:10px}
+.jot{position:fixed;right:calc(14px + env(safe-area-inset-right));
+  bottom:calc(16px + env(safe-area-inset-bottom));z-index:5;
+  min-height:48px;padding:12px 20px;border-radius:26px;border:1px solid var(--oxblood);
+  background:var(--oxblood);color:#f8f3e6;font:inherit;font-size:17px;cursor:pointer;
+  box-shadow:0 6px 18px rgba(60,40,10,.22)}
+.jot:hover{background:#56141f}
+.jot:active{background:#43101a}
+@media(min-width:520px){.jot{position:absolute}}
+.ta{width:100%;min-height:120px;font:inherit;font-size:17px;line-height:1.5;color:var(--ink);
+  background:#fffdf7;border:1px solid var(--rule);border-radius:10px;padding:12px;resize:vertical}
+.ta:focus{border-color:var(--brass)}
+.entry{padding:12px 16px;border-bottom:1px solid var(--rule);font-size:17px;line-height:1.45}
+.entry:last-child{border-bottom:0}
+.entry.sent{color:var(--mute)}
+.entry.sent .tm{color:var(--ok);font-style:normal}
+.tick{margin-right:6px;font-weight:700}
+.entry .tm{color:var(--mute);font-size:14px;font-variant-numeric:tabular-nums;margin-bottom:2px}
+.pair .cta{flex:1;min-width:0;font-size:16px}
+
+.checks{margin:16px 0 0;padding:0;list-style:none;background:var(--card);
+  border:1px solid var(--rule);border-radius:12px;overflow:hidden}
+.checks li{display:grid;grid-template-columns:22px 1fr;gap:10px;padding:12px 16px;
+  border-bottom:1px solid var(--rule);font-size:16px;line-height:1.4}
+.checks li:last-child{border-bottom:0}
+.checks .m{font-weight:700;line-height:1.3}
+.checks .ok .m{color:var(--ok)}
+.checks .warn .m{color:var(--warn)}
+.checks .bad .m{color:var(--oxblood)}
+.checks .d{color:var(--mute);font-size:14px;font-style:italic;margin-top:2px}
+</style></head><body><div id="app"></div>
+<script>
+const DATA={"readings": {"cite": "Daniel 7 and Luke 21", "gist": "Sample placeholder. The real app fetches the day's Mass readings at 6:00 and shows a short summary here, with the full citation."}, "flag": null, "articles": [{"tag": "Missed news, sample copy", "title": "Why central banks watch the job market", "body": ["A central bank cares about jobs because wages feed into prices. When hiring is strong and workers are scarce, employers pay more, and that tends to push inflation up.", "So a surprisingly strong jobs report can move interest rate expectations even when nothing else has changed."]}, {"tag": "Research in today\u2019s field, sample copy", "title": "Retrieval practice beats rereading", "body": ["In a well-known 2006 study, Roediger and Karpicke had students read a passage and then either reread it or take a recall test on it.", "A week later, the students who had been tested remembered more than the students who had reread. Pulling a fact out of memory strengthens it more than seeing it again.", "This is the idea behind the morning recall gate."]}, {"tag": "Wildcard, sample copy", "title": "The Antikythera mechanism", "body": ["Divers found this corroded bronze device in a shipwreck off the Greek island of Antikythera in 1901.", "It dates to roughly the second or first century BC. It used a train of gears to model the motions of the sun and moon and to predict eclipses.", "Nothing of comparable complexity appears in the record for well over a thousand years afterwards."]}], "quiz": [{"q": "What did central banks watch because wages feed into prices?", "o": ["The job market", "Rainfall", "Stock splits", "Shipping rates"], "a": 0}, {"q": "Strong hiring tends to push inflation which way?", "o": ["Down", "Up", "No effect", "Only on weekends"], "a": 1}, {"q": "In the 2006 study, what did one group do after reading?", "o": ["Took a recall test", "Slept", "Highlighted", "Left the room"], "a": 0}, {"q": "A week later, who remembered more?", "o": ["The rereaders", "The tested group", "Both the same", "Neither"], "a": 1}, {"q": "Why does retrieval practice work?", "o": ["It is quicker", "Pulling a fact from memory strengthens it", "It is more fun", "It avoids notes"], "a": 1}, {"q": "Where was the Antikythera mechanism found?", "o": ["A Greek shipwreck", "An Egyptian tomb", "A Roman villa", "A Turkish library"], "a": 0}, {"q": "What did it predict?", "o": ["Harvests", "Eclipses", "Wars", "Tides only"], "a": 1}, {"q": "When was it found?", "o": ["1801", "1901", "1951", "2001"], "a": 1}], "audio": "https://platform.r2.fish.audio/tasks/2026-11-27/23f0e03461004d938d91794d86df386e.mp3", "date": "Friday, 27 November", "name": "Eli", "mode": "Sample content", "badge": "Preview", "events": [{"start": "08:00", "end": "09:30", "title": "Morning block", "note": "Deep work"}, {"start": "10:00", "end": "11:50", "title": "Lecture", "note": ""}, {"start": "12:00", "end": "13:30", "title": "Lunch with a friend", "note": ""}, {"start": "14:00", "end": "15:50", "title": "Study session", "note": "Library"}, {"start": "17:00", "end": "18:00", "title": "Gym", "note": ""}], "mail": [{"from": "A recruiter", "subject": "Interview scheduling", "why": "Needs a reply"}, {"from": "A club", "subject": "Annual meeting Tuesday", "why": ""}, {"from": "A friend", "subject": "Weekend plans", "why": ""}], "files": [{"title": "Applications tracker", "kind": "Spreadsheet", "when": "Mon"}, {"title": "Project notes", "kind": "Document", "when": "Sat"}, {"title": "Meeting summary", "kind": "Markdown", "when": "Fri"}], "evening": [{"t": "Ship the preview", "done": true, "src": "Detected: commit in your repository"}, {"t": "Reply to the recruiter", "done": false, "src": "No sent mail found"}, {"t": "Read the chapter", "done": true, "src": "Detected: Claude chat on the topic"}], "preset": {"same_origin": true}};
+const $=s=>document.querySelector(s);
+const MOCK=JSON.parse(JSON.stringify(DATA));
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+let live=false,liveErr='',result=null,checks=[],busy='';
+let srcs={};  // issue | day | tasks -> 'live' or a failure reason. Empty when no server is set.
+let view='home',unlocked=false,readDone=false,qi=0,answers=[],tries=0,sel=null,timer=null;
+
+/* Served by the backend itself: the data is on this origin and the cookie from /go/<token>
+   is the credential, so there is nothing to configure and nothing to keep in sync between a
+   Safari tab and a Home Screen install. The GitHub Pages copy has no such luck and still
+   needs an address and a token. */
+const SAME=!!(DATA.preset&&DATA.preset.same_origin);
+const CFG=()=>{
+  if(SAME)return{url:'',token:'cookie',same:true};
+  try{return JSON.parse(localStorage.getItem('wk')||'{}')}catch(e){return{}}
+};
+let draft=null;
+/* The address can arrive three ways: already saved, baked into the build, or in the page's
+   own #s= fragment, which is never sent to any server and keeps it off a public page. */
+function hashUrl(){try{const m=/[#&]s=([^&]+)/.exec(location.hash||'');return m?decodeURIComponent(m[1]):''}catch(e){return ''}}
+const getDraft=()=>{if(!draft){const c=CFG();draft={url:c.url||hashUrl()||(DATA.preset&&DATA.preset.url)||'',token:c.token||'',show:false}}return draft};
+
+/* A server address typed on a phone arrives without a scheme and often with a trailing slash.
+   Anything but a local address gets https, so a typed hostname is never sent in the clear. */
+const LOCAL=/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$|\.(local|test)(:\d+)?$/i;
+function normalizeUrl(raw){
+  let u=String(raw||'').trim().replace(/\s/g,'');
+  if(!u)return '';
+  if(!/^https?:\/\//i.test(u)){
+    u=u.replace(/^\/+/,'');
+    u=(LOCAL.test(u.split('/')[0])?'http://':'https://')+u;
+  }
+  return u.replace(/\/+$/,'');
+}
+function host(u){try{return new URL(u).host}catch(e){return u}}
+
+async function api(path,opt,ms){
+  const c=CFG();
+  if(!c.url&&!c.same)throw new Error('No server address saved yet.');
+  const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms||12000);
+  try{
+    const h={'Content-Type':'application/json'};
+    if(!c.same)h.Authorization='Bearer '+(c.token||'');
+    const r=await fetch(c.url+path,Object.assign({},opt,{signal:ac.signal,headers:h,
+      credentials:c.same?'same-origin':'omit'}));
+    if(!r.ok){const e=new Error(path+' returned '+r.status);e.status=r.status;throw e}
+    return r;
+  }catch(e){
+    if(e.name==='AbortError'){const x=new Error('timed out after '+Math.round((ms||12000)/1000)+' seconds');x.timeout=true;throw x}
+    throw e;
+  }finally{clearTimeout(t)}
+}
+
+const KIND={missed_news:'Missed news',research:'Research in today’s field',wildcard:'Wildcard'};
+const fmtDate=iso=>{try{return new Intl.DateTimeFormat(undefined,{weekday:'long',day:'numeric',month:'long'}).format(new Date(iso+'T12:00:00'))}catch(e){return iso}};
+
+/* Each endpoint is checked on its own, so one gap never hides the rest. */
+async function loadLive(){
+  const c=CFG();checks=[];
+  if(!c.same&&(!c.url||!c.token)){live=false;liveErr='';Object.assign(DATA,MOCK);return}
+  let reachable=false;
+  try{
+    const ac=new AbortController(),t=setTimeout(()=>ac.abort(),8000);
+    const r=await fetch(c.url+'/health',{signal:ac.signal,credentials:c.same?'same-origin':'omit'});clearTimeout(t);
+    reachable=r.ok;
+    checks.push(r.ok?{k:'ok',n:'Server answers',d:host(c.url)}
+      :{k:'bad',n:'Server answered '+r.status,d:'Check the address in Railway, then save again.'});
+  }catch(e){
+    checks.push({k:'bad',n:'Cannot reach the server',
+      d:e.name==='AbortError'?'No answer within 8 seconds. Check the address.'
+        :'Nothing left this browser. Open the address in a tab: if it answers, this page is '
+         +'blocking outside requests, so open the GitHub Pages copy of the app instead.'});
+  }
+  const got=await Promise.allSettled([api('/issue/today'),api('/quiz/today'),api('/day'),api('/tasks/today')]);
+  const [iss,quiz,day,tasks]=got;
+  const name=['Today’s issue','Recall questions','Day plan','Tasks'];
+  const unauthorized=got.some(g=>g.status==='rejected'&&g.reason&&g.reason.status===401);
+  if(reachable)checks.push(unauthorized
+    ?{k:'bad',n:'Token refused',d:'Copy API_TOKEN from your Railway variables exactly, with no spaces.'}
+    :{k:'ok',n:'Token accepted',d:''});
+  got.forEach((g,i)=>{
+    if(g.status==='fulfilled'){checks.push({k:'ok',n:name[i],d:''});return}
+    const s=g.reason&&g.reason.status;
+    if(s===404)checks.push({k:'warn',n:name[i]+' not written yet',
+      d:'The 5:37 am task writes it. Nothing is wrong with the server.'});
+    else if(s===401)checks.push({k:'bad',n:name[i],d:'Token refused.'});
+    else checks.push({k:'bad',n:name[i],d:String(g.reason&&g.reason.message||g.reason)});
+  });
+
+  const d={};let any=false,miss=[];srcs={};
+  const why=g=>{const e=g.reason||{};return e.status===404?'not written yet':String(e.message||e)};
+  if(iss.status==='fulfilled'&&quiz.status==='fulfilled'){
+    const I=await iss.value.json(),Q=await quiz.value.json();
+    Object.assign(d,{
+      date:fmtDate(I.date),
+      readings:{cite:I.readings.map(r=>r.reference).join(' and '),
+                gist:I.reflection||I.readings.map(r=>r.text).join(' ')},
+      flag:I.critical&&I.critical.length?I.critical.join(' '):null,
+      articles:I.articles.map(a=>({tag:KIND[a.kind]||a.kind,title:a.title,svg:a.svg||'',body:a.body.split(/\n\s*\n/)})),
+      quiz:Q.map(q=>({id:q.id,q:q.prompt,o:q.choices}))});
+    any=true;srcs.issue='live';
+  }else{miss.push('the issue and recall questions');
+    srcs.issue=why(iss.status==='rejected'?iss:quiz);}
+  if(day.status==='fulfilled'){
+    const D=await day.value.json();
+    Object.assign(d,{events:(D.events||[]).filter(e=>!e.all_day).map(e=>({start:e.start,end:e.end,title:e.title,note:e.location||''})),
+      mail:(D.mail||[]).map(m=>({from:m.sender,subject:m.subject,why:''})),
+      notes:D.notes||'',errors:D.errors||[]});
+    any=true;srcs.day='live';
+  }else{miss.push('the day plan');srcs.day=why(day);}
+  try{
+    const N=await api('/notes/today').then(r=>r.json());
+    d.notes=N.map(x=>({when:localTime(x.at),text:x.text,sent:x.sent_at?localTime(x.sent_at):''}));
+  }catch(e){d.notes=[]}
+  try{d.summary=(await api('/evening/summary').then(r=>r.json())).text||''}catch(e){d.summary=''}
+  try{d.reg=await api('/regularity').then(r=>r.json())}catch(e){d.reg=null}
+  /* Asking for the readings makes the server fetch and cache them if it has not already, so
+     opening the app warms tomorrow's cache as a side effect. The result is not displayed here;
+     the morning automation reads the stored copy. */
+  try{d.readings_source=(await api('/readings/today').then(r=>r.json())).source}catch(e){d.readings_source=''}
+  if(tasks.status==='fulfilled'){
+    const T=await tasks.value.json();
+    d.evening=T.map(t=>({t:t.title,done:t.status==='done',
+      src:t.status==='done'?('Detected: '+(t.source||'marked done')):(t.note||'Not detected yet')}));
+    any=true;srcs.tasks='live';
+  }else{miss.push('tasks');srcs.tasks=why(tasks);}
+
+  if(any){try{const n=await flushQueue();if(n)liveErr=''}catch(e){}}
+  live=any;
+  liveErr=any?(miss.length?'Sample content is standing in for '+miss.join(', ')+'.':''):'Nothing could be loaded from the server.';
+  Object.assign(DATA,MOCK,d,{mode:any?(miss.length?'Partly live':'Live'):'Sample',files:d.files||[]});
+}
+
+const SVG_OK=new Set(['svg','g','path','rect','circle','ellipse','line','polyline','polygon',
+  'text','tspan','defs','marker','title','desc','use','symbol','clipPath','linearGradient','stop']);
+function sanitizeSvg(src){
+  try{
+    const doc=new DOMParser().parseFromString(String(src),'image/svg+xml');
+    const root=doc.documentElement;
+    if(!root||root.nodeName.toLowerCase()!=='svg'||doc.querySelector('parsererror'))return '';
+    const walk=n=>{
+      for(const el of [...n.children]){
+        if(!SVG_OK.has(el.nodeName.toLowerCase())){el.remove();continue}
+        for(const a of [...el.attributes]){
+          const name=a.name.toLowerCase(),val=String(a.value);
+          if(name.startsWith('on')||/javascript:/i.test(val)||(name==='href'&&!val.startsWith('#')))
+            el.removeAttribute(a.name);
+        }
+        walk(el);
+      }
+    };
+    walk(root);
+    root.setAttribute('width','100%');
+    root.removeAttribute('height');
+    root.setAttribute('role','img');
+    return root.outerHTML;
+  }catch(e){return ''}
+}
+const LOCK='<svg class="lock" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>';
+function go(v){view=v;sel=null;render();window.scrollTo(0,0)}
+function bar(back,trailing){
+  const b=back===null?'<span></span>'
+    :`<button type="button" onclick="go('${back||'home'}')">‹ ${back&&back!=='home'?'Back':'Notes'}</button>`;
+  return `<div class="bar">${b}${trailing||'<span></span>'}</div>`;
+}
+function fmt(t){const[h,m]=String(t).split(':').map(Number);const ap=h>=12?'pm':'am';return(h%12||12)+(m?':'+String(m).padStart(2,'0'):'')+' '+ap}
+function dayItems(){
+  const items=[{s:'07:00',e:'07:15',t:'Wake-up issue',n:'Readings, three articles, recall',k:''},
+  {s:'07:35',e:'08:00',t:'Breakfast, coffee, walk',n:'Protected',k:'hold'}];
+  (DATA.events||[]).forEach(e=>items.push({s:e.start,e:e.end,t:e.title,n:e.note||'',k:''}));
+  items.sort((a,b)=>a.s.localeCompare(b.s));
+  items.forEach((a,i)=>{items.forEach((b,j)=>{if(i!==j&&a.k!=='hold'&&b.k!=='hold'&&a.s<b.e&&b.s<a.e&&a.t!=='Wake-up issue'&&b.t!=='Wake-up issue')a.k='clash'})});
+  return items}
+function rundown(){
+  const ev=DATA.events||[],c=dayItems().filter(x=>x.k==='clash');
+  let s=`Good morning ${DATA.name}. It is ${DATA.date}. `;
+  s+=ev.length?`You have ${ev.length} ${ev.length===1?'thing':'things'} on the calendar, starting with ${ev[0].title} at ${fmt(ev[0].start)}. `:'Your calendar is clear. ';
+  if(c.length)s+=`Heads up, ${c[0].title} overlaps with another event. `;
+  s+=(DATA.mail&&DATA.mail[0])?`Top of your inbox: ${DATA.mail[0].subject}. `:'';
+  s+='Your breakfast block is protected from seven thirty five. That is everything.';return s}
+let aud=null,voiceState='',voiceUrl='',skipping=false,submitting=false,connecting=false;
+let fishPrefetched=false,fishPromise=null;
+
+/* EARLY FISH LOADING BASED ON ONE STEP BEFORE
+   ------------------------------------------
+   Fish takes about three seconds to generate the rundown, which is dead air if it starts
+   when he taps Play. So it starts one step before the place it is needed: reaching the
+   SECOND TO LAST recall question begins the fetch in the background, and by the time the
+   day opens the audio is already in hand.
+
+   The rule, for anyone changing this later: the trigger is one step before the need, not a
+   fixed question number. If the flow gains or loses a step, move the call to whatever is now
+   one step before Today, and keep this comment honest.
+
+   It must stay silent (no button state), at most once a morning, and free to fail: a failed
+   prefetch leaves speak() to fetch normally. It does spend one Fish generation on a morning
+   where he never taps Play, which is the price of the audio being instant when he does. */
+function earlyFishLoad(){
+  if(fishPrefetched||!live||voiceUrl)return;
+  fishPrefetched=true;
+  fishPromise=api('/jarvis/speak',null,30000).then(r=>r.blob())
+    .then(b=>{voiceUrl=URL.createObjectURL(b);return voiceUrl})
+    .catch(()=>{fishPromise=null;return ''});
+}
+/* One tap starts it, a second stops it. The guard is set before the first await, or two
+   quick taps both get past it and you hear the rundown twice, over itself. */
+function paintVoice(){
+  document.querySelectorAll('[data-voice]').forEach(b=>{
+    b.textContent = voiceState==='loading' ? 'Preparing the voice\u2026'
+                  : voiceState==='playing' ? 'Stop'
+                  : b.dataset.voice;
+    b.setAttribute('aria-busy', voiceState==='loading');
+  });
+}
+function stopSpeech(){
+  try{if(aud){aud.pause();aud=null}}catch(e){}
+  try{speechSynthesis.cancel()}catch(e){}
+  voiceState='';paintVoice();
+}
+function deviceVoice(){
+  try{
+    speechSynthesis.cancel();
+    const u=new SpeechSynthesisUtterance(rundown());u.rate=.98;
+    u.onend=()=>{voiceState='';paintVoice()};
+    speechSynthesis.speak(u);voiceState='playing';
+  }catch(e){voiceState=''}
+  paintVoice();
+}
+async function speak(){
+  if(voiceState){stopSpeech();return}
+  voiceState='loading';paintVoice();
+  const play=async(src)=>{
+    const a=new Audio(src);
+    a.onended=()=>{voiceState='';paintVoice()};
+    await a.play();
+    if(voiceState!=='loading'){a.pause();return}   // stopped while it loaded
+    aud=a;voiceState='playing';paintVoice();
+  };
+  try{
+    if(voiceUrl){await play(voiceUrl);return}      // already fetched once this session
+    if(fishPromise){                               // the prefetch is still running: wait on it
+      const u=await fishPromise;
+      if(voiceState!=='loading')return;
+      if(u){await play(u);return}
+    }
+    if(live){
+      const b=await api('/jarvis/speak',null,30000).then(r=>r.blob());
+      if(voiceState!=='loading')return;
+      voiceUrl=URL.createObjectURL(b);
+      await play(voiceUrl);return;
+    }
+    if(DATA.audio){await play(DATA.audio);return}
+  }catch(e){}
+  deviceVoice();
+}
+function home(){
+  const ev=DATA.events||[],mail=DATA.mail||[],files=DATA.files||[],evening=DATA.evening||[];
+  const left=evening.filter(x=>!x.done).length;
+  const trailing=`<button type="button" onclick="go('settings')" aria-label="Settings. Content is ${esc(DATA.mode||'Sample')}."><span class="state">${esc(DATA.mode||'Sample')}</span>&nbsp;Settings</button>`;
+  return `<div class="bar"><span style="padding-left:8px">Folders</span>${trailing}</div><div class="wrap">
+  <h1>Wake-Up</h1><p class="sub">${esc(DATA.date)}</p>
+  ${liveErr?`<p class="sub" style="color:var(--warn)">${esc(liveErr)}</p>`:''}
+  ${regLine()}
+  <h2>Pinned</h2><div class="list">
+  <button type="button" class="row" onclick="go(readDone?'issue':'wake')"><div class="t"><span>Morning Issue</span><small>7:00 am</small></div><div class="p">${esc(DATA.readings.cite)}, three articles, fifteen minutes</div></button>
+  <button type="button" class="row" onclick="go('recall')"><div class="t"><span>Recall</span><small>${readDone?'ready':'after reading'}</small></div><div class="p">${DATA.quiz.length} questions, two tries, 70% opens the day</div></button>
+  <button type="button" class="row" onclick="go('today')"><div class="t"><span>Today${unlocked?'':LOCK}</span><small>8:00 am</small></div><div class="p">${unlocked?(ev.length?ev.length+' events, breakfast block protected':'Calendar clear, breakfast block protected'):'Locked until recall is passed'}</div></button>
+  <button type="button" class="row" onclick="go('evening')"><div class="t"><span>Evening Check</span><small>10:30 pm</small></div><div class="p">${DATA.summary?esc(DATA.summary.split('\n')[0]):left+' left over, done detected from your sources'}</div></button>
+  <button type="button" class="row" onclick="go('jarvis')"><div class="t"><span>Jarvis</span><small>on request</small></div><div class="p">Voice rundown. Silent until you tap it.</div></button></div>
+  <h2>Sources</h2><div class="list">
+  <button type="button" class="row" onclick="go('mail')"><div class="t"><span>Mail</span><small>${mail.length}</small></div><div class="p">${esc(mail[0]?mail[0].subject:'Nothing new')}</div></button>
+  <button type="button" class="row" onclick="go('log')"><div class="t"><span>Day log</span><small>${(DATA.notes||[]).length}</small></div><div class="p">${esc((DATA.notes||[])[0]?(DATA.notes||[]).slice(-1)[0].text:'Anything you want tonight to act on')}</div></button>
+  <button type="button" class="row" onclick="openArchive()"><div class="t"><span>Archive</span><small>${archList?archList.length:''}</small></div><div class="p">Every past issue, kept</div></button>
+  <button type="button" class="row" onclick="go('files')"><div class="t"><span>Files</span><small>${files.length}</small></div><div class="p">${esc(files[0]?files[0].title:'Nothing recent')}</div></button></div>
+  </div>`}
+/* Nothing reliably clears sleep inertia inside the first fifteen minutes, and brief
+   breathing and muscular work is the best-supported reactive countermeasure there is. So the
+   issue opens with sixty seconds of it rather than straight into reading. Skippable: a gate he
+   resents is a gate he stops using. See docs/RESEARCH.md. */
+let wakeLeft=0,wakeTimer=null;
+const BREATH=[['Breathe in',4],['Hold',4],['Out, slowly',6]];
+function wake(){
+  return bar()+`<div class="wrap note center">
+  <h1>Stand up</h1>
+  <p class="sub">Feet on the floor, curtains open. Sixty seconds of this clears the fog faster than reading does.</p>
+  <div class="big" id="wkc" aria-live="polite">${wakeLeft?wakeLeft:60}</div>
+  <p class="q" id="wkp">${wakeLeft?'':'Tap to start'}</p>
+  <button type="button" class="cta" id="wkb" onclick="startWake()">Start</button>
+  <button type="button" class="cta ghost" onclick="stopWake();go('issue')">I'm already up</button>
+  </div>`}
+function stopWake(){clearInterval(wakeTimer);wakeTimer=null;wakeLeft=0}
+function startWake(){
+  if(wakeTimer)return;
+  wakeLeft=60;const b=$('#wkb');if(b){b.disabled=true;b.textContent='Keep going'}
+  let i=0,phase=0;
+  const tick=()=>{
+    const c=$('#wkc'),p=$('#wkp');
+    if(!c){stopWake();return}
+    c.textContent=wakeLeft;
+    const step=BREATH[phase%BREATH.length];
+    p.textContent=step[0];
+    if(++i>=step[1]){i=0;phase++}
+    if(--wakeLeft<=0){stopWake();go('issue')}
+  };
+  tick();wakeTimer=setInterval(tick,1000);
+}
+/* Day-to-day consistency of wake timing predicts health outcomes better than how long you
+   slept, and better than anything else this app can see. So it is the one number on the home
+   screen, written as a plain count rather than a streak: a streak is a thing you protect, and
+   the point is the habit, not the number. docs/RESEARCH.md has the study. */
+function regLine(){
+  const r=DATA.reg;
+  if(!r||!r.mornings)return '';
+  if(r.mornings===1)return `<p class="sub">First morning on the record. Consistency is the thing worth building.</p>`;
+  const steady=r.on_time>=r.mornings-1&&r.spread_minutes<=45;
+  return `<p class="sub">${r.mornings} mornings in the last ${r.window_days}, usually around ${esc(r.usual)}.`
+    +(steady?' Steady.':` ${r.on_time} of them within half an hour of that.`)+`</p>`;
+}
+/* Past issues are never deleted, one document per day, so the archive is just a read.
+   Fetched on demand rather than with everything else: he opens it rarely. */
+let archList=null,archIssue=null,archMsg='';
+async function openArchive(){
+  go('archive');
+  if(!live){archMsg='Connect a server to read past issues.';render();return}
+  if(archList)return;
+  try{archList=await api('/issues').then(r=>r.json())}catch(e){archMsg=String(e.message||e)}
+  render();
+}
+async function openIssue(date){
+  archIssue={date:date,loading:true};render();
+  try{archIssue=await api('/issue/'+encodeURIComponent(date)).then(r=>r.json())}
+  catch(e){archIssue={date:date,error:String(e.message||e)}}
+  render();
+}
+function archive(){
+  if(archIssue){
+    const i=archIssue;
+    if(i.loading)return bar('archive')+`<div class="wrap center"><p class="sub" aria-live="polite">Opening\u2026</p></div>`;
+    if(i.error)return bar('archive')+`<div class="wrap note"><h1>${esc(i.date)}</h1><p class="err">${esc(i.error)}</p></div>`;
+    return `<div class="bar"><button type="button" onclick="archIssue=null;render()">\u2039 Archive</button><span></span></div>`
+      +`<div class="wrap note"><p class="kind">${esc(fmtDate(i.date))}</p>
+      <h3>${esc((i.readings||[]).map(r=>r.reference).join(' and '))}</h3>
+      <p>${esc(i.reflection||'')}</p><hr class="rule">
+      ${(i.articles||[]).map(a=>`<h3>${esc(a.title)}</h3><p class="kind">${esc(KIND[a.kind]||a.kind)}</p>`
+        +(a.svg?`<figure class="fig">${sanitizeSvg(a.svg)}</figure>`:'')
+        +a.body.split(/\n\s*\n/).map(x=>`<p>${esc(x)}</p>`).join('')).join('<hr class="rule">')}</div>`;
+  }
+  const rows=archList||[];
+  return bar('home')+`<div class="wrap note"><h1>Archive</h1>
+  <p class="sub">Every issue is kept. Nothing is deleted.</p>
+  ${archMsg?`<p class="err">${esc(archMsg)}</p>`:''}
+  <div class="list">${rows.length?rows.map(r=>`<button type="button" class="row" onclick="openIssue('${esc(r.date)}')">
+    <div class="t"><span>${esc(fmtDate(r.date))}</span></div>
+    <div class="p">${esc((r.titles||[]).join(' \u2014 '))}</div></button>`).join('')
+    :`<p class="empty">${live?'No issues yet.':'Connect a server to read past issues.'}</p>`}</div></div>`;
+}
+function issue(){
+  const guard=sampleGuard('issue','Morning Issue');if(guard)return bar()+guard;
+  const a=DATA.articles.map(x=>`<h3>${esc(x.title)}</h3><p class="kind">${esc(x.tag)}</p>`
+    +(x.svg?`<figure class="fig">${sanitizeSvg(x.svg)}</figure>`:'')
+    +x.body.map(p=>`<p>${esc(p)}</p>`).join('')).join('<hr class="rule">');
+  return bar()+`<div class="wrap note"><p class="kind">Morning issue</p><h1 style="font-size:30px">${esc(DATA.date)}</h1>
+  <div class="prog"><i id="pg"></i></div><p class="kind" style="margin-top:7px">Reading time runs at 60&times; in this preview</p>
+  <h3>${esc(DATA.readings.cite)}</h3><p>${esc(DATA.readings.gist)}</p>
+  <p class="kind">${esc(DATA.flag||'No critical issues today.')}</p><hr class="rule">${a}
+  <button type="button" class="cta" id="rd" onclick="startRead()">Begin reading</button></div>`}
+function startRead(){
+  const b=$('#rd');b.disabled=true;let t=0;const total=15*60;
+  clearInterval(timer);timer=setInterval(()=>{t+=60;$('#pg').style.width=Math.min(100,t/total*100)+'%';
+  b.textContent='Reading, '+Math.max(0,15-Math.round(t/60))+' min left';
+  if(t>=total){clearInterval(timer);readDone=true;b.disabled=false;b.textContent='Continue to recall';b.onclick=()=>go('recall')}},1000)}
+async function submitLive(){
+  if(submitting)return;submitting=true;          // a second render must not spend a second attempt
+  const body={answers:Object.fromEntries(DATA.quiz.map((q,i)=>[q.id,answers[i]]))};
+  try{result=await api('/quiz/submit',{method:'POST',body:JSON.stringify(body)}).then(r=>r.json())}
+  catch(e){result={result:'retry',score:0,error:String(e.message||e)}}
+  finally{submitting=false}
+  render()}
+function recall(){
+  const guard=sampleGuard('issue','Recall');if(guard)return bar()+guard;
+  if(!readDone)return bar()+`<div class="wrap note"><h1>Recall</h1><p class="sub">Opens after the morning reading.</p><button type="button" class="cta" onclick="readDone=true;go('recall')">Skip ahead (preview only)</button></div>`;
+  const liveQuiz=live&&DATA.quiz.length&&DATA.quiz[0].id;
+  if(liveQuiz&&qi>=DATA.quiz.length){
+    if(!result){submitLive();return bar(null)+`<div class="wrap center"><p class="sub" aria-live="polite">Checking…</p></div>`}
+    const r=result,pct=Math.round(r.score*100);
+    if(r.result==='unlocked'){unlocked=true;return bar(null)+`<div class="wrap center"><div class="big">${pct}%</div><p class="sub">The day is open.</p><button type="button" class="cta" onclick="go('today')">Open Today</button></div>`}
+    return bar(null)+`<div class="wrap center"><div class="big" style="color:var(--mute)">${pct}%</div><p class="sub">Seventy percent opens the day.</p>
+    ${r.error?`<p class="err">${esc(r.error)}</p>`:''}
+    ${r.result==='retry'?`<button type="button" class="cta" onclick="result=null;qi=0;answers=[];go('recall')">Second attempt</button>`:`<p class="sub">Two attempts used.</p><button type="button" class="cta ghost" onclick="emergencySkip()">Emergency skip, which is recorded</button>`}</div>`}
+  if(qi>=DATA.quiz.length){
+    const n=answers.filter((a,i)=>a===DATA.quiz[i].a).length,pct=Math.round(n/DATA.quiz.length*100),pass=pct>=70;
+    if(pass){unlocked=true;return bar(null)+`<div class="wrap center"><div class="big">${pct}%</div><p class="sub">${n} of ${DATA.quiz.length} correct. The day is open.</p><button type="button" class="cta" onclick="go('today')">Open Today</button></div>`}
+    return bar(null)+`<div class="wrap center"><div class="big" style="color:var(--mute)">${pct}%</div><p class="sub">${n} of ${DATA.quiz.length}. Seventy percent opens the day.</p>
+    ${tries<1?`<button type="button" class="cta" onclick="tries++;qi=0;answers=[];go('recall')">Second attempt</button>`:`<p class="sub">Two attempts used.</p><button type="button" class="cta ghost" onclick="emergencySkip()">Emergency skip, which is recorded</button>`}</div>`}
+  const q=DATA.quiz[qi];
+  if(qi===DATA.quiz.length-2)earlyFishLoad();   // see EARLY FISH LOADING BASED ON ONE STEP BEFORE
+  return bar(null)+`<div class="wrap"><p class="kind">Question ${qi+1} of ${DATA.quiz.length}, attempt ${tries+1} of 2</p><p class="q">${esc(q.q)}</p>
+  ${q.o.map((o,i)=>`<button type="button" class="opt" aria-pressed="${sel===i}" onclick="sel=${i};render()">${esc(o)}</button>`).join('')}
+  <button type="button" class="cta" ${sel===null?'disabled':''} onclick="answers[qi]=sel;qi++;sel=null;render()">${qi===DATA.quiz.length-1?'Finish':'Next question'}</button></div>`}
+function today(){
+  const guard=sampleGuard('day','Today');if(guard)return bar()+guard;
+  if(!unlocked)return bar()+`<div class="wrap note"><h1>Today${LOCK}</h1><p class="sub">Locked until recall is passed.</p><button type="button" class="cta" onclick="go('recall')">Go to recall</button></div>`;
+  const it=dayItems();
+  return bar()+`<div class="wrap note"><h1>Today</h1><p class="sub">${esc(DATA.date)}${DATA.notes?' — '+esc(DATA.notes):''}</p><div class="list" style="padding:2px 16px"><ul class="tl">
+  ${it.map(x=>`<li class="${x.k}"><div class="tm">${fmt(x.s)}</div><div><div class="ti">${esc(x.t)}${x.k==='clash'?'<span class="badge">overlap</span>':''}</div>${x.n?`<div class="no">${esc(x.n)}</div>`:''}</div></li>`).join('')}</ul></div>
+  <button type="button" class="cta ghost" data-voice="Play my rundown" onclick="speak()">Play my rundown</button></div>`}
+function evening(){
+  const guard=sampleGuard('tasks','Evening Check');if(guard)return bar()+guard;
+  const e=DATA.evening||[],sum=DATA.summary||'';
+  return bar()+`<div class="wrap note"><h1>Evening Check</h1><p class="sub">At 10:30 pm, done is detected rather than asked.</p>
+  ${sum?`<h2>What last night's run did</h2><div class="list"><div class="entry">${esc(sum).replace(/\n/g,'<br>')}</div></div>`:''}
+  <h2>Today's list</h2><div class="list">
+  ${e.length?e.map(x=>`<div class="chk ${x.done?'done':''}"><div class="c"></div><div><div class="tx">${esc(x.t)}</div><div class="src">${esc(x.src)}</div></div></div>`).join(''):'<p class="empty">Nothing on today’s list.</p>'}</div>
+  <p class="sub" style="margin-top:14px">Leftovers roll into tomorrow’s list.</p></div>`}
+function mail(){
+  const m=DATA.mail||[];
+  return bar()+`<div class="wrap note"><h1>Mail</h1><p class="sub">Since yesterday</p><div class="list">${m.length?m.map(x=>`<div class="row static"><div class="t"><span>${esc(x.subject)}</span></div><div class="p">${esc(x.from)}${x.why?', '+esc(x.why):''}</div></div>`).join(''):'<p class="empty">Nothing new in the inbox.</p>'}</div></div>`}
+function files(){
+  const f=DATA.files||[];
+  return bar()+`<div class="wrap note"><h1>Files</h1><p class="sub">Recently touched</p><div class="list">${f.length?f.map(x=>`<div class="row static"><div class="t"><span>${esc(x.title)}</span><small>${esc(x.when||'')}</small></div><div class="p">${esc(x.kind||'')}</div></div>`).join(''):'<p class="empty">Nothing recent. The evening check reads Drive and GitHub directly.</p>'}</div></div>`}
+function jarvis(){return bar()+`<div class="wrap note"><h1>Jarvis</h1><p class="sub">Never speaks on its own.</p><p>${esc(rundown())}</p>
+  <button type="button" class="cta" data-voice="Play rundown" onclick="speak()">Play rundown</button></div>`}
+/* The gate is meant to be skippable. It is also meant to cost something to look back on,
+   so every skip is written to the server before the day opens. */
+async function emergencySkip(){
+  if(skipping)return;skipping=true;
+  if(live){try{await api('/quiz/skip',{method:'POST',body:JSON.stringify({reason:'skipped from the app'})})}catch(e){}}
+  skipping=false;unlocked=true;go('today');
+}
+
+/* ---- the day log ---- */
+let logDraft='',logBusy='',logMsg='',sendMsg='',sending=false;
+function logView(){
+  const n=DATA.notes||[];
+  const waiting=n.filter(x=>!x.sent), sent=n.filter(x=>x.sent);
+  const rows=list=>list.map(x=>`<div class="entry"><div class="tm">${esc(x.when)}</div>${esc(x.text)}</div>`).join('');
+  return bar('home')+`<div class="wrap note">
+  <h1>Day log</h1>
+  <p class="sub">Anything you want tonight\u2019s run to act on. It reads this at 10:30.</p>
+  <label for="jt" style="display:block;font-size:15px;font-weight:600;margin-bottom:6px">What\u2019s on your mind</label>
+  <textarea id="jt" class="ta" placeholder="Move the gym to 6. Draft a reply to Alyssa saying yes. Remind me to book the flight\u2026"
+    oninput="logDraft=this.value" enterkeyhint="done">${esc(logDraft)}</textarea>
+  <button type="button" class="cta" id="jsave" onclick="saveNote()" ${logBusy?'aria-busy="true" disabled':''}>${logBusy||'Add to today'}</button>
+  <div aria-live="polite">${logMsg?`<p class="sub" style="margin-top:12px">${esc(logMsg)}</p>`:''}</div>
+  ${queued().length?`<p class="sub" style="color:var(--warn)">${queued().length} ${queued().length===1?'entry is':'entries are'} still on this phone, waiting for the server.</p>`:''}
+
+  ${waiting.length?`<h2>Waiting, ${waiting.length} ${waiting.length===1?'entry':'entries'}</h2><div class="list">${rows(waiting)}</div>`:''}
+  ${!n.length?'<h2>Today</h2><div class="list"><p class="empty">Nothing yet today.</p></div>':''}
+
+  <button type="button" class="cta ghost" id="jsend" onclick="processNow()"
+    ${sending||!waiting.length?'disabled':''} ${sending?'aria-busy="true"':''}>${sending?'Sending\u2026':'Send it to Claude now'}</button>
+  <!-- The confirmation lives directly under the button. It used to render near the textarea,
+       which on a phone is off the top of the screen from here, so a tap looked like nothing. -->
+  <div aria-live="polite">${sendMsg?`<p class="sub" style="margin-top:10px">${esc(sendMsg)}</p>`:''}</div>
+  <p class="sub">${waiting.length?'Otherwise it goes at 10:30 with everything else.':'Nothing waiting. Anything you add now goes at 10:30.'}</p>
+
+  ${sent.length?`<h2>Handed over, ${sent.length}</h2><div class="list">${sent.map(x=>
+    `<div class="entry sent"><div class="tm"><span class="tick" aria-hidden="true">\u2713</span>Sent ${esc(x.sent)}</div>${esc(x.text)}</div>`).join('')}</div>`:''}
+  </div>`}
+/* Notes are written on the move, so a note must survive no signal. Anything that fails to
+   reach the server is kept here and flushed on the next successful connection. */
+const QKEY='wk_queue';
+const queued=()=>{try{return JSON.parse(localStorage.getItem(QKEY)||'[]')}catch(e){return[]}};
+const setQueued=q=>{try{localStorage.setItem(QKEY,JSON.stringify(q))}catch(e){}};
+function queueNote(text){const q=queued();q.push({text:text,at:new Date().toISOString()});setQueued(q)}
+async function flushQueue(){
+  if(!live)return 0;
+  const q=queued();if(!q.length)return 0;
+  const left=[];let sent=0;
+  for(const n of q){
+    try{await api('/notes',{method:'POST',body:JSON.stringify({text:n.text})});sent++}
+    catch(e){left.push(n)}
+  }
+  setQueued(left);
+  return sent;
+}
+async function saveNote(){
+  const t=(($('#jt')&&$('#jt').value)||logDraft).trim();
+  if(!t){logMsg='Nothing to add yet.';render();return}
+  if(logBusy)return;
+  sendMsg='';logBusy='Saving\u2026';render();
+  if(live){
+    try{
+      const n=await api('/notes',{method:'POST',body:JSON.stringify({text:t})}).then(r=>r.json());
+      (DATA.notes=DATA.notes||[]).push({when:localTime(n.at),text:n.text,sent:''});
+      logDraft='';logMsg='Added.';
+    }catch(e){
+      queueNote(t);logDraft='';
+      logMsg='Saved on this phone. It goes up the next time the server answers.';
+      (DATA.notes=DATA.notes||[]).push({when:localTime(new Date().toISOString()),text:t,sent:''});
+    }
+  }else{
+    (DATA.notes=DATA.notes||[]).push({when:localTime(new Date().toISOString()),text:t,sent:''});
+    logDraft='';logMsg='Added to the sample log. Connect a server to keep it.';
+  }
+  logBusy='';render();
+}
+async function processNow(){
+  if(sending)return;
+  if(!live){sendMsg='Connect a server first, then this hands the day over.';render();return}
+  sending=true;sendMsg='';render();
+  try{
+    const r=await api('/notes/process-now',{method:'POST',body:'{}'}).then(r=>r.json());
+    /* Re-read rather than guessing: the server decides which entries were still waiting. */
+    try{
+      const N=await api('/notes/today').then(r=>r.json());
+      DATA.notes=N.map(x=>({when:localTime(x.at),text:x.text,sent:x.sent_at?localTime(x.sent_at):''}));
+    }catch(e){(DATA.notes||[]).forEach(x=>{if(!x.sent)x.sent=localTime(new Date().toISOString())})}
+    const k=r.sent||0;
+    /* A tick means handed over, not done. Nothing polls the flag; the run is at 10:30. */
+    sendMsg=k?`Sent ${k} ${k===1?'entry':'entries'}. Tonight\u2019s 10:30 run acts on it.`
+             :'Everything was already handed over.';
+  }catch(e){sendMsg='Could not hand it over: '+String(e.message||e)}
+  sending=false;render();
+}
+const localTime=iso=>{try{return new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'}).format(new Date(iso))}catch(e){return iso}};
+
+/* ---- settings ---- */
+function settings(){
+  if(SAME)return bar('home')+`<div class="wrap note"><h1>Settings</h1>
+    <p class="sub">This copy is served by your own server, so there is nothing to connect.
+    Your data is on the same address as the app.</p>
+    <h2>Checks</h2><ul class="checks">${checks.length
+      ?checks.map(x=>`<li class="${x.k}"><span class="m" aria-hidden="true">${{ok:'\u2713',warn:'!',bad:'\u2715'}[x.k]}</span><div><div>${esc(x.n)}</div>${x.d?`<div class="d">${esc(x.d)}</div>`:''}</div></li>`).join('')
+      :'<li class="ok"><span class="m" aria-hidden="true">\u2713</span><div>Loaded from your server.</div></li>'}</ul>
+    <button type="button" class="cta ghost" onclick="boot()">Reload</button></div>`;
+  const d=getDraft(),c=CFG(),saved=!!c.url;
+  const marks={ok:'✓',warn:'!',bad:'✕'};
+  return bar('home')+`<div class="wrap note">
+  <h1>Settings</h1>
+  <p class="sub">${live?'Connected to '+esc(host(c.url))+'.':saved?'Saved, but not loading. The checks below say why.':'Not connected. Showing sample content.'}</p>
+
+  <h2>Your server</h2>
+  <div class="list">
+    <div class="field">
+      <label for="su">Server address</label>
+      <input id="su" name="server-url" type="url" inputmode="url" enterkeyhint="go"
+        autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+        placeholder="backend-production-xxxx.up.railway.app…"
+        value="${esc(d.url)}" oninput="draft.url=this.value" onkeydown="if(event.key==='Enter')saveCfg()">
+      <p class="hint">From Railway, under your service, Settings, Networking. The https is added for you.</p>
+    </div>
+    <div class="field">
+      <label for="st">API token</label>
+      <div class="inrow">
+        <input id="st" name="api-token" type="${d.show?'text':'password'}" enterkeyhint="go"
+          autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" translate="no"
+          placeholder="Paste API_TOKEN…"
+          value="${esc(d.token)}" oninput="draft.token=this.value" onkeydown="if(event.key==='Enter')saveCfg()">
+        <button type="button" aria-pressed="${d.show}" onclick="draft.token=$('#st').value;draft.show=!draft.show;render()">${d.show?'Hide':'Show'}</button>
+      </div>
+      <p class="hint">The same API_TOKEN you set in Railway. It stays in this browser and is never sent anywhere else.</p>
+    </div>
+  </div>
+
+  <button type="button" class="cta" id="sv" onclick="saveCfg()" ${busy?'aria-busy="true" disabled':''}>${busy||'Save and connect'}</button>
+  ${saved?`<div class="pair">
+    <button type="button" class="cta ghost" onclick="saveCfg()">Check again</button>
+    <button type="button" class="cta ghost" onclick="forgetServer()">Forget this server</button>
+  </div>`:''}
+
+  <div aria-live="polite">
+  ${checks.length?`<h2>Checks</h2><ul class="checks">${checks.map(x=>`<li class="${x.k}"><span class="m" aria-hidden="true">${marks[x.k]}</span><div><div>${esc(x.n)}</div>${x.d?`<div class="d">${esc(x.d)}</div>`:''}</div></li>`).join('')}</ul>`:''}
+  </div>
+  </div>`}
+async function saveCfg(){
+  if(connecting)return;connecting=true;
+  try{await doSave()}finally{connecting=false}
+}
+async function doSave(){
+  const u=normalizeUrl($('#su')?$('#su').value:draft.url),t=($('#st')?$('#st').value:draft.token).trim();
+  draft.url=u;draft.token=t;
+  if(!u){checks=[{k:'bad',n:'Enter the server address first',d:'The Railway domain for your backend service.'}];render();return}
+  if(!t){checks=[{k:'bad',n:'Enter the API token first',d:'Copy API_TOKEN from your Railway variables.'}];render();return}
+  try{localStorage.setItem('wk',JSON.stringify({url:u,token:t}))}catch(e){
+    checks=[{k:'bad',n:'This browser refused to save the settings',d:'Private browsing blocks storage. Try a normal window.'}];render();return}
+  busy='Connecting…';render();
+  readDone=false;unlocked=false;qi=0;answers=[];tries=0;result=null;
+  await loadLive();
+  busy='';render();
+}
+function forgetServer(){
+  try{localStorage.removeItem('wk')}catch(e){}
+  draft={url:'',token:'',show:false};checks=[];live=false;liveErr='';
+  boot();
+}
+/* A server is configured but something did not load. The app used to quietly swap in sample
+   content, which looks exactly like a working app showing the wrong day. Now it says so on
+   every screen, and the screens whose data failed refuse to show samples at all. */
+const failed=()=>Object.entries(srcs).filter(([,v])=>v&&v!=='live');
+function banner(){
+  /* No server saved at all. This is not an error, but the sample issue looks exactly like a
+     real one, and it has been mistaken for a real one. Say so on every screen, every time.
+     Note that a Home Screen install has its own storage: connecting in Safari does not
+     connect the installed app, and the other way round. */
+  if(!CFG().url&&!SAME)return `<div class="warn" role="status">
+    <strong>Sample content, not your issue.</strong>
+    <div>No server is connected in this window. If you added the app to your Home Screen,
+    that has separate storage and needs connecting on its own.</div>
+    <button type="button" onclick="go('settings')">Connect</button>
+  </div>`;
+  if(!failed().length)return '';
+  const names={issue:'Today\u2019s issue',day:'The day plan',tasks:'Your tasks'};
+  return `<div class="warn" role="status">
+    <strong>Not showing live data.</strong>
+    ${failed().map(([k,v])=>`<div>${esc(names[k]||k)}: ${esc(v)}</div>`).join('')}
+    <button type="button" onclick="boot()">Try again</button>
+    <button type="button" onclick="go('settings')">Settings</button>
+  </div>`;
+}
+function sampleGuard(key,label){
+  const bad=srcs[key];
+  if(!bad||bad==='live'||!CFG().url)return '';
+  return `<div class="wrap note"><h1>${esc(label)}</h1>
+    <p class="err">This did not load from your server, so there is nothing real to show.
+    The app will not stand in sample content here.</p>
+    <p class="sub">${esc(bad)}</p>
+    <button type="button" class="cta" onclick="boot()">Try again</button>
+    <button type="button" class="cta ghost" onclick="go('settings')">Open settings</button></div>`;
+}
+function render(){
+  const v={home,wake,issue,recall,today,evening,mail,files,jarvis,settings,archive,log:logView}[view];
+  const jot=view==='log'?'':'<button type="button" class="jot" onclick="go(\'log\')">Note</button>';
+  $('#app').innerHTML=banner()+v()+jot;
+  paintVoice();
+}
+async function boot(){readDone=false;unlocked=false;qi=0;answers=[];tries=0;result=null;
+  fishPrefetched=false;fishPromise=null;voiceUrl='';stopSpeech();await loadLive();render()}
+boot();
+/* Registered last and failure is ignored: the app works without it, and a broken worker
+   must never be the reason a morning does not load. */
+if('serviceWorker' in navigator){
+  window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js').catch(()=>{})});
+}
+</script></body></html>

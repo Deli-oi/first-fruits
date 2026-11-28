@@ -207,6 +207,28 @@ Three gates now close it:
 
 **Check Railway, not just GitHub, after any push that touches the backend.**
 
+## The backend serves the app, and one link signs a window in
+
+*28 November 2026.* Eli, after connecting by hand for the third time: "Can't you just please
+link it in the backend this is so annoying." He was right.
+
+The backend now serves the app at `/` from `backend/app/static/index.html`, a build of the same
+template with one flag set. On that origin the page takes its data from relative paths and a
+cookie, so there is no address to type, no token to paste, no CORS, and nothing to keep in sync
+between a Safari tab and a Home Screen install.
+
+`GET /go/<api_token>` sets an httpOnly cookie for a year and redirects to the app. That is the
+one link: open it once in any window and that window is set up. Whoever holds the link holds the
+data, exactly like the bearer token it carries, so it is a bookmark and not something to post.
+A wrong key is a 404 that says nothing about why.
+
+The cookie is Secure only when the request is https, or local development breaks invisibly while
+the browser drops it. The bearer token still works, because the GitHub Pages copy is a different
+origin and still needs an address and a token.
+
+The hosted page is generated and committed, since the Railway build only uploads `backend/`, and
+CI rebuilds it and fails on a diff so it cannot drift from the template.
+
 # Wanted next
 
 Not built. Recorded so the shape is not lost.
