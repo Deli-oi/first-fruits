@@ -7,6 +7,12 @@
 <link rel="icon" href="assets/icon-192.png">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
+<!-- Vendored rather than loaded from a CDN: this has to work at 7am on a bad connection, and
+     a third party should not be in the path of reading the morning issue. MathML output, so
+     no stylesheet and no font files are needed, only this one script. Deferred, so it never
+     delays the page; the app re-renders once it arrives. -->
+<script defer src="assets/katex.min.js"
+        onload="window.katexReady=true;try{render()}catch(e){}"></script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -80,6 +86,11 @@ h3{font-size:23px;margin:26px 0 6px;font-weight:600;text-wrap:balance}
 .rule{height:1px;background:var(--rule);margin:24px 0;border:0}
 .fig{margin:14px 0 18px;padding:14px;background:var(--card);border:1px solid var(--rule);border-radius:10px}
 .fig svg{display:block;max-width:100%;height:auto}
+math{font-size:1.02em}
+/* Display maths can be wider than a phone. Let it scroll rather than push the page sideways. */
+math[display=block]{display:block;overflow-x:auto;overflow-y:hidden;padding:4px 0;margin:10px 0}
+.tex{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.92em;
+  background:var(--press);padding:1px 5px;border-radius:4px;overflow-wrap:break-word}
 
 .cta{display:block;width:100%;min-height:48px;margin-top:14px;padding:13px 16px;
   border:1px solid var(--oxblood);background:var(--oxblood);color:#f8f3e6;border-radius:10px;
@@ -213,6 +224,37 @@ const DATA={"readings": {"cite": "Daniel 7 and Luke 21", "gist": "Sample placeho
 const $=s=>document.querySelector(s);
 const MOCK=JSON.parse(JSON.stringify(DATA));
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* Articles carry LaTeX, because a decay constant written as plain text is unreadable and the
+   whole point of the issue is to teach. $...$ inline, $$...$$ on its own line.
+
+   The prose around the maths still goes through esc(). Only the span between the delimiters is
+   handed to KaTeX, which with trust off and MathML output emits no script and no event
+   handlers. If KaTeX has not loaded yet, or the expression is malformed, the source is shown
+   instead: a reader seeing $\\frac{1}{2}$ has lost nothing, a reader seeing a blank has. */
+function renderTex(tex,display){
+  try{
+    return katex.renderToString(tex,{output:'mathml',displayMode:display,throwOnError:true,strict:false});
+  }catch(e){
+    const d=display?'$$':'$';
+    return '<code class="tex">'+esc(d+tex+d)+'</code>';
+  }
+}
+const MATH=/\\\$|\$\$([\s\S]+?)\$\$|\$((?:\\.|[^$\\\n])+?)\$/g;
+function withMath(text){
+  const s=String(text);
+  if(s.indexOf('$')<0)return esc(s);
+  let out='',last=0,m;
+  MATH.lastIndex=0;
+  while((m=MATH.exec(s))!==null){
+    out+=esc(s.slice(last,m.index));
+    if(m[0]==='\\$'){out+='$';last=MATH.lastIndex;continue}
+    const display=m[1]!==undefined;
+    out+=renderTex(display?m[1]:m[2],display);
+    last=MATH.lastIndex;
+  }
+  return out+esc(s.slice(last));
+}
 
 let live=false,liveErr='',result=null,checks=[],busy='';
 let srcs={};  // issue | day | tasks -> 'live' or a failure reason. Empty when no server is set.
@@ -556,7 +598,7 @@ function archive(){
       <p>${esc(i.reflection||'')}</p><hr class="rule">
       ${(i.articles||[]).map(a=>`<h3>${esc(a.title)}</h3><p class="kind">${esc(KIND[a.kind]||a.kind)}</p>`
         +(a.svg?`<figure class="fig">${sanitizeSvg(a.svg)}</figure>`:'')
-        +a.body.split(/\n\s*\n/).map(x=>`<p>${esc(x)}</p>`).join('')).join('<hr class="rule">')}</div>`;
+        +a.body.split(/\n\s*\n/).map(x=>`<p>${withMath(x)}</p>`).join('')).join('<hr class="rule">')}</div>`;
   }
   const rows=archList||[];
   return bar('home')+`<div class="wrap note"><h1>Archive</h1>
@@ -571,10 +613,10 @@ function issue(){
   const guard=sampleGuard('issue','Morning Issue');if(guard)return bar()+guard;
   const a=DATA.articles.map(x=>`<h3>${esc(x.title)}</h3><p class="kind">${esc(x.tag)}</p>`
     +(x.svg?`<figure class="fig">${sanitizeSvg(x.svg)}</figure>`:'')
-    +x.body.map(p=>`<p>${esc(p)}</p>`).join('')).join('<hr class="rule">');
+    +x.body.map(p=>`<p>${withMath(p)}</p>`).join('')).join('<hr class="rule">');
   return bar()+`<div class="wrap note"><p class="kind">Morning issue</p><h1 style="font-size:30px">${esc(DATA.date)}</h1>
   <div class="prog"><i id="pg"></i></div><p class="kind" style="margin-top:7px">Reading time runs at 60&times; in this preview</p>
-  <h3>${esc(DATA.readings.cite)}</h3><p>${esc(DATA.readings.gist)}</p>
+  <h3>${esc(DATA.readings.cite)}</h3><p>${withMath(DATA.readings.gist)}</p>
   <p class="kind">${esc(DATA.flag||'No critical issues today.')}</p><hr class="rule">${a}
   <button type="button" class="cta" id="rd" onclick="startRead()">Begin reading</button></div>`}
 function startRead(){
@@ -607,8 +649,8 @@ function recall(){
     ${tries<1?`<button type="button" class="cta" onclick="tries++;qi=0;answers=[];go('recall')">Second attempt</button>`:`<p class="sub">Two attempts used.</p><button type="button" class="cta ghost" onclick="emergencySkip()">Emergency skip, which is recorded</button>`}</div>`}
   const q=DATA.quiz[qi];
   if(qi===DATA.quiz.length-2)earlyFishLoad();   // see EARLY FISH LOADING BASED ON ONE STEP BEFORE
-  return bar(null)+`<div class="wrap"><p class="kind">Question ${qi+1} of ${DATA.quiz.length}, attempt ${tries+1} of 2</p><p class="q">${esc(q.q)}</p>
-  ${q.o.map((o,i)=>`<button type="button" class="opt" aria-pressed="${sel===i}" onclick="sel=${i};render()">${esc(o)}</button>`).join('')}
+  return bar(null)+`<div class="wrap"><p class="kind">Question ${qi+1} of ${DATA.quiz.length}, attempt ${tries+1} of 2</p><p class="q">${withMath(q.q)}</p>
+  ${q.o.map((o,i)=>`<button type="button" class="opt" aria-pressed="${sel===i}" onclick="sel=${i};render()">${withMath(o)}</button>`).join('')}
   <button type="button" class="cta" ${sel===null?'disabled':''} onclick="answers[qi]=sel;qi++;sel=null;render()">${qi===DATA.quiz.length-1?'Finish':'Next question'}</button></div>`}
 function today(){
   const guard=sampleGuard('day','Today');if(guard)return bar()+guard;

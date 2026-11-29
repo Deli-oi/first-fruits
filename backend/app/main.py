@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 
 from . import recall
 from .briefing import build_briefing
@@ -88,7 +89,22 @@ app.add_middleware(
 auth = [Depends(require_token)]
 
 
-STATIC = Path(__file__).parent / "static" / "index.html"
+STATIC_DIR = Path(__file__).parent / "static"
+STATIC = STATIC_DIR / "index.html"
+
+# The page's own files: the icons, the manifest, the service worker, and the vendored KaTeX
+# that renders the maths in an article. Mounted rather than listed one by one so adding an
+# asset to preview/assets is the whole change.
+if STATIC_DIR.exists():
+    app.mount("/assets", StaticFiles(directory=STATIC_DIR / "assets"), name="assets")
+
+    @app.get("/manifest.webmanifest", include_in_schema=False)
+    def manifest() -> FileResponse:
+        return FileResponse(STATIC_DIR / "manifest.webmanifest", media_type="application/manifest+json")
+
+    @app.get("/sw.js", include_in_schema=False)
+    def service_worker() -> FileResponse:
+        return FileResponse(STATIC_DIR / "sw.js", media_type="text/javascript")
 
 
 @app.get("/go/{key}")

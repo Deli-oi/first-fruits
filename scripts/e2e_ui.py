@@ -292,6 +292,34 @@ async def main() -> int:
         await pg.wait_for_timeout(300)
         check("the label is on the issue screen too", "Sample content, not your issue" in await pg.inner_text("#app"))
 
+        # --- LaTeX in an article has to render, fail safely, and not be an injection route.
+        # The body is passed as an argument, not embedded in a JS string: escaping backslashes
+        # through Python into JS into LaTeX is how the first version of this test lied to me.
+        print("maths")
+        body = [
+            "Inline, the mass energy relation $E = mc^2$ sits in the sentence.",
+            r"$$\int_0^1 x^2\,dx = \frac{1}{3}$$",
+            r"A broken one: $\frac{1}{$ should show its source.",
+            r"And a hostile one: $\href{javascript:window.__pwn=1}{click}$",
+            r"It costs \$40 a month and the ratio is $3/4$.",
+        ]
+        await pg.evaluate("b => { DATA.articles[0].body = b; go('issue'); }", body)
+        await pg.wait_for_timeout(700)
+        # three render: the inline one, the display one, and the hostile one, which KaTeX
+        # renders as ordinary maths with the link dropped because trust is off. The fourth,
+        # the malformed one, falls back to its source instead.
+        check("four of the five render as maths", await pg.locator("#app math").count() == 4,
+              str(await pg.locator("#app math").count()))
+        check("display maths is a block", await pg.locator("#app math[display=block]").count() == 1)
+        check("the raw delimiters are gone", "$E = mc^2$" not in await pg.inner_text("#app"))
+        check("broken maths shows its source", await pg.locator("#app code.tex").count() == 1)
+        txt = await pg.inner_text("#app")
+        check("an escaped dollar prints as a dollar", "$40 a month" in txt and "\\$40" not in txt,
+              txt[txt.find("costs")-5:txt.find("costs")+40] if "costs" in txt else "no match")
+        check("no javascript href survives", await pg.evaluate(
+            "[...document.querySelectorAll('#app [href]')].every(e => !/javascript:/i.test(e.getAttribute('href')||''))"))
+        check("nothing executed", await pg.evaluate("window.__pwn === undefined"))
+
         # --- every tappable thing must visibly give way under a press
         print("press feedback")
 

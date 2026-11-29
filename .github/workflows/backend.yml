@@ -17,7 +17,7 @@ jobs:
       # suite could not see, because the scheduler is only built inside the app lifespan.
       # This catches that class of fault in a second, before anything else runs.
       - name: lint for undefined names
-        run: ruff check --select F,E9 backend/app backend/tests scripts
+        run: ruff check --select F,E9 backend/app backend/tests scripts preview
 
       - run: cd backend && pytest -q
 

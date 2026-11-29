@@ -70,6 +70,26 @@ SETUP
    sit, what the shape of a curve is. Label it. Do not draw decoration. The app strips scripts and
    event handlers before rendering, so keep it to plain shapes, paths and text.
 
+   MATHS WHEN THE SUBJECT HAS ANY. Write it as LaTeX and the app renders it. Inline, between
+   single dollars: the attention scaling factor $1/\sqrt{d_k}$ in a sentence. On its own, between
+   double dollars, as its own paragraph in the body array:
+   $$\mathrm{KV} = 2 \cdot n_{\text{layers}} \cdot n_{\text{heads}} \cdot d_{\text{head}} \cdot L \cdot 2\ \text{bytes}$$
+   Four traps, all of which have a right answer:
+   - In JSON a backslash needs doubling, so that inline example is written "$1/\\sqrt{d_k}$" in the
+     document you send. Read the value back with find afterwards and check that the single
+     backslashes survived.
+   - Inline maths cannot cross a line break or contain a dollar sign. Anything that long or that
+     complicated belongs in display maths on its own line.
+   - It renders through KaTeX to MathML, so KaTeX's supported commands only. No \require, no
+     packages, no tikz, no align or other outside environments. Plain macros, fractions, sums,
+     integrals, matrices, Greek, subscripts and accents are all fine.
+   - A literal dollar amount gets a backslash: \$40 a month. Unescaped it opens maths and the rest
+     of the paragraph will look wrong.
+   Use it where notation is genuinely clearer than words, which for the tech article usually means
+   one formula with its terms defined underneath, and for the body article a dose or a ratio.
+   Prose that reads fine as prose stays prose. A malformed expression renders as its own visible
+   source rather than disappearing, so a mistake shows on the page instead of failing silently.
+
    HOW TO WRITE IT: teach one thing properly rather than surveying five. Concrete worked examples
    with real numbers beat abstractions, and this is a stated and repeated preference. Plain prose,
    no hype, no throat-clearing, no restating the question. Name sources, give the number, say what

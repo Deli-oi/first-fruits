@@ -1,4 +1,4 @@
-import json,sys
+import json
 shared={
 "readings":{"cite":"Daniel 7 and Luke 21","gist":"Sample placeholder. The real app fetches the day's Mass readings at 6:00 and shows a short summary here, with the full citation."},
 "flag":None,
@@ -31,17 +31,24 @@ out("../site/index.html",sample)
 # The copy the backend serves at its own origin. Same page, one flag: it takes its data from
 # relative paths and the cookie, so it needs no address and no token. Committed, because the
 # Railway build only has the backend directory.
-import copy as _copy, os as _os
+import copy as _copy, os as _os, shutil
 hosted=_copy.deepcopy(sample)
 hosted["preset"]={"same_origin":True}
-_os.makedirs("../backend/app/static",exist_ok=True)
+_os.makedirs("../backend/app/static/assets",exist_ok=True)
 out("../backend/app/static/index.html",hosted)
+for f in ("icon-180.png","icon-192.png","icon-512.png","katex.min.js","katex.LICENSE"):
+    shutil.copyfile(f"assets/{f}",f"../backend/app/static/assets/{f}")
+shutil.copyfile("../site/manifest.webmanifest","../backend/app/static/manifest.webmanifest")
+shutil.copyfile("../site/sw.js","../backend/app/static/sw.js")
 
 # --- everything the Home Screen install needs, written alongside the page
 import os,shutil
 os.makedirs("../site/assets",exist_ok=True)
 for n in (180,192,512):
     shutil.copyfile(f"assets/icon-{n}.png",f"../site/assets/icon-{n}.png")
+# KaTeX is vendored, not fetched from a CDN, so both copies carry it.
+for f in ("katex.min.js","katex.LICENSE"):
+    shutil.copyfile(f"assets/{f}",f"../site/assets/{f}")
 
 open("../site/manifest.webmanifest","w").write(json.dumps({
  "name":"Wake-Up","short_name":"Wake-Up","start_url":".","scope":".",
