@@ -72,7 +72,8 @@ SETUP
 
    MATHS WHEN THE SUBJECT HAS ANY. Write it as LaTeX and the app renders it. Inline, between
    single dollars: the attention scaling factor $1/\sqrt{d_k}$ in a sentence. On its own, between
-   double dollars, as its own paragraph in the body array:
+   double dollars, with a blank line above and below it so it becomes its own paragraph - "body"
+   is one string and the app splits it on blank lines:
    $$\mathrm{KV} = 2 \cdot n_{\text{layers}} \cdot n_{\text{heads}} \cdot d_{\text{head}} \cdot L \cdot 2\ \text{bytes}$$
    Four traps, all of which have a right answer:
    - In JSON a backslash needs doubling, so that inline example is written "$1/\\sqrt{d_k}$" in the

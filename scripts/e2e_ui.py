@@ -320,6 +320,20 @@ async def main() -> int:
             "[...document.querySelectorAll('#app [href]')].every(e => !/javascript:/i.test(e.getAttribute('href')||''))"))
         check("nothing executed", await pg.evaluate("window.__pwn === undefined"))
 
+        # The archive renders the raw server document, where body is one string split on blank
+        # lines, not the array the live path builds. Different line, so it gets its own check.
+        doc = {"date": "2026-11-28", "readings": [{"reference": "Test"}], "reflection": "r",
+               "articles": [{"kind": "tech", "title": "Stringy body", "svg": "",
+                             "body": "Prose first.\n\n"
+                                     r"The bound is $O(n \log n)$ here." "\n\n"
+                                     r"$$e^{i\pi} + 1 = 0$$"}]}
+        await pg.evaluate("d => { archIssue = d; go('archive'); }", doc)
+        await pg.wait_for_timeout(500)
+        check("maths renders from a string body too", await pg.locator("#app math").count() == 2,
+              str(await pg.locator("#app math").count()))
+        check("its display maths is a block too",
+              await pg.locator("#app math[display=block]").count() == 1)
+
         # --- every tappable thing must visibly give way under a press
         print("press feedback")
 

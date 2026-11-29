@@ -229,6 +229,38 @@ origin and still needs an address and a token.
 The hosted page is generated and committed, since the Railway build only uploads `backend/`, and
 CI rebuilds it and fails on a diff so it cannot drift from the template.
 
+## Maths is LaTeX, rendered to MathML
+
+Articles, the readings paraphrase and the quiz questions take LaTeX: `$...$` inline, `$$...$$` as
+a block. It renders through KaTeX 0.19.1, vendored into `preview/assets/` and committed, and
+configured with `output:'mathml'`.
+
+MathML rather than KaTeX's usual HTML output, because the HTML renderer needs a 23 KB stylesheet
+and sixty-odd font files, all of which would have to be served from two origins and cached by the
+service worker. The MathML path needs none of them: the browser draws it. That is one file to
+serve instead of a directory, which matters more here than the typographic edge the HTML renderer
+has.
+
+Three choices inside it that are easy to get wrong later:
+
+- A malformed expression renders as its own visible source in a `code.tex` span, rather than
+  throwing or rendering nothing. Maths that silently vanishes is the same failure as an app
+  silently showing sample content, and it is the one this project keeps relearning.
+- `\$` prints a dollar sign and cannot open an expression. Without this, "costs \$40 ... ratio is
+  $3/4$" treats everything between the two dollars as maths and swallows the sentence. The regex
+  matches the escape first, before either maths alternative gets a chance.
+- Inline maths may not cross a newline or contain a dollar sign. That keeps a single stray `$` in
+  prose from eating the rest of the paragraph looking for a partner.
+
+`trust` is left off, so `\href{javascript:...}` renders as ordinary text with no link. An article
+body is written by an automated morning run, so it is not trusted input, any more than the SVG
+field is.
+
+Two render paths carry maths and both are tested: the live and sample path, where `body` is an
+array of paragraphs, and the archive, which renders the raw server document where `body` is still
+one string split on blank lines. The first version of that test only covered the array path and
+passed while the string path was unverified.
+
 # Wanted next
 
 Not built. Recorded so the shape is not lost.
