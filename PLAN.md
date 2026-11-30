@@ -141,6 +141,39 @@ fallback model, and model ids must be pinned. The Gemini key was pasted into cha
 | R9 | The Bible blurb drifts into doctrinal claims written by AI | Trust | The blurb is labelled AI-written, applies the reading to the day, and quotes the reading from the source |
 | R10 | One developer, semester load | Half-built feature | Timeboxed iterations; drop scope before time |
 
+### 3b. Research on the three new risks (30 Nov 2026)
+
+Full report: `reports/Multi user connector app risks.md` (notes in `research_notes/Multi user connector app risks/`).
+Many facts there are vendor claims or search summaries and are labelled as such. Not legal advice.
+
+**Google verification.** `gmail.readonly` and `gmail.metadata` are restricted: a hosted app that stores or relays
+Gmail data needs a yearly third-party security assessment (CASA). Cost is unpublished and sources conflict
+(about $540 to $1,000 up to $15,000 to $75,000). Calendar scopes are very likely only "sensitive"
+(verification, no assessment), but Google does not label them, so check the Cloud Console. An unverified app is
+capped at 100 users for life; Testing mode expires tokens after 7 days.
+**Decision input:** start with Calendar OAuth plus a Gmail forwarding filter set up with each user (or an iCal
+link), and avoid restricted Gmail scopes until there is revenue. A shared-app vendor (Unipile, about $55 to
+$270 a month) is the fallback if full inbox access is needed.
+
+**Other people's data.** Use the billed Gemini tier, never the free tier, for real users (free-tier data is used
+to improve Google products). Per-user envelope encryption of tokens (MongoDB client-side encryption with
+`keyAltNames`), an append-only audit log, and a revoke-and-delete flow that destroys the user's key. Written
+consent and authorization for every client, with the user signing in at Google themselves; the helper never sees
+a password or holds a token. Plain-language consent and a visible activity page for older users; avoid any
+remote-access style setup, which looks like a tech-support scam. **A lawyer is needed** for the privacy policy,
+terms, authorization wording (Stored Communications Act and CFAA questions), any health-organization or EU/UK
+client, whether Google's "small group you know personally" exemption can cover a paid service, entity choice,
+insurance and breach-notification rules.
+
+**Cost.** About $0.15 to $0.90 per user per month in LLM cost on assumed token counts (Flash-Lite versus
+`gemini-3.8-flash`); `3.6` and `3.8` Flash prices double on 2027-01-01. Break-even is about 11 paying users at
+$10 a month if the security assessment is avoided (assumed $95 a month fixed cost), about 46 if a $4,500
+assessment were required. Comparable products charge roughly $16 to $50 a month (assistants) and $15 to $65
+(senior services). Generate the shared Bible reading and article once a day for everyone.
+
+**Unknowns still open:** the real assessment quote, paid Gemini abuse-log retention and DPA coverage, which
+Calendar scope Google labels as sensitive, and the CCPA and state thresholds.
+
 ## 4. Personas and scenarios
 
 **Persona A: Eli, today.** Student and developer, one phone, wakes at 7:00. Wants the morning issue pitched to
