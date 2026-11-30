@@ -1,6 +1,6 @@
-# Smart Alarm
+# First Fruits
 
-A personalized wake-up system: a 7:00 alarm, a 15-minute newsletter, a recall gate, an opt-in "Jarvis" voice rundown, and a 10:30pm leftover check.
+The app is called First Fruits (the repo and the Railway project keep their old names). A personalized wake-up system: a 7:00 alarm, a 15-minute newsletter, a recall gate, an opt-in "Jarvis" voice rundown, and a 10:30pm leftover check.
 
 - `ios/` - SwiftUI app (iOS 26+, AlarmKit). Built in Xcode.
 - `backend/` - Python (FastAPI) with MongoDB Atlas. Reads and grades; it never calls Claude.

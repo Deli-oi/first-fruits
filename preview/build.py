@@ -54,7 +54,7 @@ for f in ("katex.min.js","katex.LICENSE"):
     shutil.copyfile(f"assets/{f}",f"../site/assets/{f}")
 
 open("../site/manifest.webmanifest","w").write(json.dumps({
- "name":"Wake-Up","short_name":"Wake-Up","start_url":".","scope":".",
+ "name":"First Fruits","short_name":"First Fruits","start_url":".","scope":".",
  "display":"standalone","orientation":"portrait",
  "background_color":"#f6f0e3","theme_color":"#f6f0e3",
  "description":"The morning issue, the recall gate, the day log.",
@@ -64,9 +64,10 @@ open("../site/manifest.webmanifest","w").write(json.dumps({
 
 # Network first, cache as a fallback. The other way round would serve a stale app for days,
 # and this page changes more often than it is opened.
-open("../site/sw.js","w").write("""const C='wake-up-v1';
+open("../site/sw.js","w").write("""const C='first-fruits-v1';
 self.addEventListener('install',e=>{self.skipWaiting()});
-self.addEventListener('activate',e=>{e.waitUntil(self.clients.claim())});
+// The old cache was named for the app's first name; drop it so a stale shell is not served.
+self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 self.addEventListener('fetch',e=>{
   const u=new URL(e.request.url);
   if(e.request.method!=='GET'||u.origin!==location.origin)return;   // never touch the API

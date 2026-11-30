@@ -30,7 +30,7 @@ async def main():
         await pg.goto("http://localhost:8765/go/testtok")
         await pg.wait_for_timeout(2800)
         txt = await pg.inner_text("#app")
-        check("the link lands on the app", "Wake-Up" in txt, txt[:160])
+        check("the link lands on the app", "First Fruits" in txt, txt[:160])
         check("no warning banner", "Not showing live data" not in txt and "Sample content" not in txt, txt[:200])
         check("it is live", "Live" in txt, txt[:200])
 

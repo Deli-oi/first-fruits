@@ -39,7 +39,7 @@ async def main() -> int:
 
         await pg.goto(URL)
         await pg.wait_for_timeout(400)
-        check("sample content loads", "Wake-Up" in await pg.inner_text("#app"))
+        check("sample content loads", "First Fruits" in await pg.inner_text("#app"))
 
         # --- settings: type the server in by hand, the way he will on the phone
         print("settings")
@@ -90,6 +90,24 @@ async def main() -> int:
         await pg.click("text=I'm already up")
         await pg.wait_for_timeout(300)
         check("issue renders articles", "Antikythera" in await pg.inner_text("#app"))
+
+        # Read to me: stub the speech engine so the check is the same on a machine with no voices.
+        await pg.evaluate("""() => { window.__said = []; window.__cancels = 0;
+          window.SpeechSynthesisUtterance = function(t){ this.text = t; };
+          speechSynthesis.speak = u => window.__said.push(u.text);
+          speechSynthesis.cancel = () => { window.__cancels++; }; }""")
+        check("Read to me is on the issue", await pg.locator("[data-read]").inner_text() == "Read to me")
+        await pg.click("[data-read]")
+        said = await pg.evaluate("window.__said")
+        check("it speaks the readings and the article", len(said) > 3 and any("Antikythera" in t for t in said), str(said[:3]))
+        check("no piece is too long for iOS", all(len(t) < 400 for t in said), str(max(map(len, said))))
+        check("the button becomes Stop reading", await pg.locator("[data-read]").inner_text() == "Stop reading")
+        await pg.click("[data-read]")
+        check("tapping again stops it", await pg.locator("[data-read]").inner_text() == "Read to me")
+        await pg.click("[data-read]")
+        await pg.evaluate("go('home')")
+        check("leaving the issue stops it", await pg.evaluate("readState") == "")
+        await pg.evaluate("go('issue')")
 
         await pg.evaluate("readDone=true;go('recall')")
         await pg.wait_for_timeout(300)

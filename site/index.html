@@ -16,8 +16,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="Wake-Up">
-<title>Wake-Up</title>
+<meta name="apple-mobile-web-app-title" content="First Fruits">
+<title>First Fruits</title>
 <style>
 :root{
   --paper:#f6f0e3;--card:#fbf7ee;--ink:#1d1a16;--mute:#746a5a;--rule:#d9cdb6;
@@ -445,7 +445,7 @@ function sanitizeSvg(src){
   }catch(e){return ''}
 }
 const LOCK='<svg class="lock" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>';
-function go(v){view=v;sel=null;render();window.scrollTo(0,0)}
+function go(v){if(readState&&v!=='issue')stopRead();view=v;sel=null;render();window.scrollTo(0,0)}
 function bar(back,trailing){
   const b=back===null?'<span></span>'
     :`<button type="button" onclick="go('${back||'home'}')">‹ ${back&&back!=='home'?'Back':'Notes'}</button>`;
@@ -453,11 +453,11 @@ function bar(back,trailing){
 }
 function fmt(t){const[h,m]=String(t).split(':').map(Number);const ap=h>=12?'pm':'am';return(h%12||12)+(m?':'+String(m).padStart(2,'0'):'')+' '+ap}
 function dayItems(){
-  const items=[{s:'07:00',e:'07:15',t:'Wake-up issue',n:'Readings, three articles, recall',k:''},
+  const items=[{s:'07:00',e:'07:15',t:'Morning issue',n:'Readings, three articles, recall',k:''},
   {s:'07:35',e:'08:00',t:'Breakfast, coffee, walk',n:'Protected',k:'hold'}];
   (DATA.events||[]).forEach(e=>items.push({s:e.start,e:e.end,t:e.title,n:e.note||'',k:''}));
   items.sort((a,b)=>a.s.localeCompare(b.s));
-  items.forEach((a,i)=>{items.forEach((b,j)=>{if(i!==j&&a.k!=='hold'&&b.k!=='hold'&&a.s<b.e&&b.s<a.e&&a.t!=='Wake-up issue'&&b.t!=='Wake-up issue')a.k='clash'})});
+  items.forEach((a,i)=>{items.forEach((b,j)=>{if(i!==j&&a.k!=='hold'&&b.k!=='hold'&&a.s<b.e&&b.s<a.e&&a.t!=='Morning issue'&&b.t!=='Morning issue')a.k='clash'})});
   return items}
 function rundown(){
   const ev=DATA.events||[],c=dayItems().filter(x=>x.k==='clash');
@@ -466,7 +466,7 @@ function rundown(){
   if(c.length)s+=`Heads up, ${c[0].title} overlaps with another event. `;
   s+=(DATA.mail&&DATA.mail[0])?`Top of your inbox: ${DATA.mail[0].subject}. `:'';
   s+='Your breakfast block is protected from seven thirty five. That is everything.';return s}
-let aud=null,voiceState='',voiceUrl='',skipping=false,submitting=false,connecting=false;
+let readState='',readRun=0,aud=null,voiceState='',voiceUrl='',skipping=false,submitting=false,connecting=false;
 // Earlier days' questions that are due. null until fetched; then {items,idx,answers,fb,err,loading,sending}.
 let rv=null;
 let fishPrefetched=false,fishPromise=null;
@@ -516,6 +516,49 @@ function deviceVoice(){
   }catch(e){voiceState=''}
   paintVoice();
 }
+// Read to me: the issue is spoken by the phone's own voice, which costs nothing. Fish is
+// kept for the short Jarvis rundown; 2,000 words of article would burn credits every morning.
+// The text goes out in sentence-sized pieces because iOS and Chrome both drop a long
+// utterance partway through. Maths is spoken as "formula" since TeX read aloud is noise.
+function spoken(t){return String(t).replace(MATH,m=>m==='\\$'?'$':' formula ').replace(/\s+/g,' ').trim()}
+function issueSpeech(){
+  const out=[DATA.date+'.',spoken(DATA.readings.cite)+'.',spoken(DATA.readings.gist)];
+  DATA.articles.forEach(a=>{
+    out.push(spoken(a.title)+'.');
+    if(a.terms&&a.terms.length){out.push('Terms first.');a.terms.forEach(t=>out.push(spoken(t.term)+': '+spoken(t.short)))}
+    a.body.forEach(p=>out.push(spoken(p)))});
+  return out}
+function speechChunks(list){
+  const r=[];
+  list.forEach(p=>{
+    let cur='';
+    (String(p).match(/[^.!?]+[.!?]*\s*/g)||[]).forEach(sn=>{
+      if(cur&&(cur+sn).length>220){r.push(cur.trim());cur=''}
+      cur+=sn});
+    if(cur.trim())r.push(cur.trim())});
+  return r}
+function paintRead(){
+  document.querySelectorAll('[data-read]').forEach(b=>{b.textContent=readState?'Stop reading':'Read to me'})}
+function stopRead(){
+  readRun++;                                     // late events from the cancelled run must not touch the next one
+  try{speechSynthesis.cancel()}catch(e){}
+  readState='';paintRead()}
+function readAloud(){
+  if(readState){stopRead();return}
+  if(!('speechSynthesis' in window))return;
+  const parts=speechChunks(issueSpeech());
+  if(!parts.length)return;
+  const run=++readRun;
+  try{
+    speechSynthesis.cancel();
+    readState='playing';
+    parts.forEach((t,i)=>{
+      const u=new SpeechSynthesisUtterance(t);u.rate=.98;u.lang='en-US';
+      if(i===parts.length-1)u.onend=()=>{if(run===readRun){readState='';paintRead()}};
+      u.onerror=e=>{if(run===readRun&&e.error!=='interrupted'&&e.error!=='canceled'){readState='';paintRead()}};
+      speechSynthesis.speak(u)});
+  }catch(e){readState=''}
+  paintRead()}
 async function speak(){
   if(voiceState){stopSpeech();return}
   voiceState='loading';paintVoice();
@@ -548,7 +591,7 @@ function home(){
   const left=evening.filter(x=>!x.done).length;
   const trailing=`<button type="button" onclick="go('settings')" aria-label="Settings. Content is ${esc(DATA.mode||'Sample')}."><span class="state">${esc(DATA.mode||'Sample')}</span>&nbsp;Settings</button>`;
   return `<div class="bar"><span style="padding-left:8px">Folders</span>${trailing}</div><div class="wrap">
-  <h1>Wake-Up</h1><p class="sub">${esc(DATA.date)}</p>
+  <h1>First Fruits</h1><p class="sub">${esc(DATA.date)}</p>
   ${liveErr?`<p class="sub" style="color:var(--warn)">${esc(liveErr)}</p>`:''}
   ${regLine()}
   <h2>Pinned</h2><div class="list">
@@ -652,6 +695,8 @@ function issue(){
     +(x.svg?`<figure class="fig">${sanitizeSvg(x.svg)}</figure>`:'')
     +x.body.map(p=>`<p>${withMath(p)}</p>`).join('')).join('<hr class="rule">');
   return bar()+`<div class="wrap note"><p class="kind">Morning issue</p><h1 style="font-size:30px">${esc(DATA.date)}</h1>
+  ${'speechSynthesis' in window?`<button type="button" class="cta ghost" data-read onclick="readAloud()">${readState?'Stop reading':'Read to me'}</button>`
+    :`<p class="sub">This browser cannot read aloud.</p>`}
   <div class="prog"><i id="pg"></i></div><p class="kind" style="margin-top:7px">Reading time runs at 60&times; in this preview</p>
   <h3>${esc(DATA.readings.cite)}</h3><p>${withMath(DATA.readings.gist)}</p>
   <p class="kind">${esc(DATA.flag||'No critical issues today.')}</p><hr class="rule">${a}
