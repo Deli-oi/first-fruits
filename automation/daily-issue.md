@@ -63,6 +63,21 @@ SETUP
    matter, absorption differences between forms, or what a recent trial changed about a settled
    belief. Name the study and its size. Say what it does not show.
 
+   TERMS FIRST, for article one. Before the body, fill the article's "terms" field: every term,
+   abbreviation and piece of jargon the article uses, each defined in one plain line. He reads
+   these before the article so he never meets an unexplained acronym halfway down. Rules:
+   - Cover what the article actually uses. If a term appears in the body and is not in the list,
+     the list is wrong. Expand every abbreviation on its first use in the body as well.
+   - Define it in his terms, not the textbook's: what it is and why it matters here, one line.
+   - Do not define what the NEVER EXPLAIN list above already rules out. "API" and "transformer"
+     in the terms list is the same insult as explaining them in the body.
+   - Between 3 and 12 entries, ordered as the article meets them, not alphabetically. Maths is
+     allowed in a definition, same delimiters as below.
+   - Article two takes terms only if it genuinely uses jargon; usually it has none, and an empty
+     list is correct rather than padding.
+   Shape: "terms": [{"term": str, "short": str}]. The words in terms do NOT count toward the
+   1,800-word length check; that check is about the bodies.
+
    A DIAGRAM WHEN IT HELPS. Each article takes an optional "svg" field: a complete SVG document,
    under 8 KB, with a viewBox and no width or height, using stroke="currentColor" and
    fill="none" so it works on both the light and dark theme. Draw one when the subject is
@@ -108,7 +123,7 @@ SETUP
    Issue document shape (write with update-many upsert on {"date": D} into collection "issues"):
    {"date": D, "readings": [{"label": str, "reference": str, "text": str}], "reflection": str,
     "critical": [], "articles": [{"kind": "tech"|"howto"|"body", "title": str, "body": str,
-    "svg": str}], "questions": [{"id": str, "prompt": str, "choices": [str,str,str,str],
+    "svg": str, "terms": [{"term": str, "short": str}]}], "questions": [{"id": str, "prompt": str, "choices": [str,str,str,str],
     "answer_index": int}]}
 
 3. DAY PLAN. Google Calendar list_events for D from 00:00 to 24:00. Timed events become {"start": "HH:MM", "end": "HH:MM", "title": str, "location": str, "all_day": false} in local 24-hour time; put all-day items in "notes" text instead. Gmail search_threads query "in:inbox newer_than:2d" pageSize 10: keep up to 6 that matter to him (skip promotions and automated receipts), each {"sender": str, "subject": str}. Write it with update-many upsert on {"date": D} into "day_plans": {"$set": {"date": D, "events": [...], "mail": [...], "notes": str}}.

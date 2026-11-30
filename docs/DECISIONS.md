@@ -261,6 +261,26 @@ array of paragraphs, and the archive, which renders the raw server document wher
 one string split on blank lines. The first version of that test only covered the array path and
 passed while the string path was unverified.
 
+## Terms are defined before the article, as their own field
+
+Eli asked for "a definitions and abbreviations step before the article so I can know all of the
+terms first". Article one carries a `terms` list of `{term, short}`, rendered above the body as an
+open `<details>` block headed "Terms first (n)".
+
+Why a field and not a paragraph of the body: a paragraph is invisible to any check, so an article
+that quietly skipped its definitions would read as if nothing were missing. As a field it can be
+tested, and the morning run's skip-guard now requires article one to have a non-empty terms list
+before it will treat an existing issue as good. Without that third condition, every issue written
+before this change would have passed the guard and he would never have seen the block.
+
+Collapsible, open by default: the point is to read them first, but once a term is known, scrolling
+past the same definition every morning is friction. The `<summary>` is a real control, so it joins
+the shared press treatment and gets a 44px target and a focus ring, rather than being the one dead
+thing on the page. `scripts/e2e_ui.py` presses it alongside the others.
+
+The terms do not count toward the 1,800-word length check. They are not article substance, and
+counting them would let a thin article pass on the strength of its glossary.
+
 # Wanted next
 
 Not built. Recorded so the shape is not lost.

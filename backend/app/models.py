@@ -9,6 +9,19 @@ class Reading(BaseModel):
     text: str
 
 
+class Term(BaseModel):
+    """One term or abbreviation, defined before the article that uses it.
+
+    Eli asked for these so he can read the long technical piece without hitting an
+    unexplained acronym halfway through. They are a separate field rather than a
+    paragraph of the body so the app can show them as their own step and so an
+    article that forgets them fails a check instead of reading as if nothing is missing.
+    """
+
+    term: str = Field(min_length=1, max_length=80)
+    short: str = Field(min_length=1, max_length=300)  # one line, plain language
+
+
 class Article(BaseModel):
     kind: Literal["missed_news", "research", "wildcard", "tech", "howto", "body"]
     title: str
@@ -18,6 +31,9 @@ class Article(BaseModel):
     # sequential or architectural. The app sanitises it before rendering: see sanitizeSvg in
     # preview/template.html. Keep it under ~8 KB and give it a viewBox so it scales.
     svg: str = Field(default="", max_length=20000)
+    # Defined up front, before the body. Required in practice for the long technical
+    # article; the model allows an empty list because the short body piece rarely needs any.
+    terms: list[Term] = Field(default_factory=list, max_length=20)
 
 
 class Question(BaseModel):

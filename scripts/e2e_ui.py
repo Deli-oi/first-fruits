@@ -292,6 +292,20 @@ async def main() -> int:
         await pg.wait_for_timeout(300)
         check("the label is on the issue screen too", "Sample content, not your issue" in await pg.inner_text("#app"))
 
+        # --- Terms come before the article, in both render paths, and the summary is a real
+        # control so it has to move under a press like everything else.
+        print("terms")
+        await pg.evaluate("() => go('issue')")
+        await pg.wait_for_timeout(400)
+        check("terms block is present", await pg.locator("#app details.terms").count() >= 1)
+        check("it is open by default", await pg.locator("#app details.terms[open]").count() >= 1)
+        check("it names how many terms", "Terms first (2)" in await pg.inner_text("#app"))
+        html = await pg.inner_html("#app")
+        check("terms come before the article body",
+              html.index("Terms first") < html.index("A central bank cares"))
+        box = await pg.locator("#app details.terms summary").first.bounding_box()
+        check("summary meets the 44px target", box["height"] >= 44, str(box["height"]))
+
         # --- LaTeX in an article has to render, fail safely, and not be an injection route.
         # The body is passed as an argument, not embedded in a JS string: escaping backslashes
         # through Python into JS into LaTeX is how the first version of this test lied to me.
@@ -324,6 +338,7 @@ async def main() -> int:
         # lines, not the array the live path builds. Different line, so it gets its own check.
         doc = {"date": "2026-11-28", "readings": [{"reference": "Test"}], "reflection": "r",
                "articles": [{"kind": "tech", "title": "Stringy body", "svg": "",
+                             "terms": [{"term": "Big O", "short": "How cost grows with input size."}],
                              "body": "Prose first.\n\n"
                                      r"The bound is $O(n \log n)$ here." "\n\n"
                                      r"$$e^{i\pi} + 1 = 0$$"}]}
@@ -333,6 +348,8 @@ async def main() -> int:
               str(await pg.locator("#app math").count()))
         check("its display maths is a block too",
               await pg.locator("#app math[display=block]").count() == 1)
+        check("terms render from the archive document too",
+              await pg.locator("#app details.terms dt").count() == 1)
 
         # --- every tappable thing must visibly give way under a press
         print("press feedback")
@@ -362,6 +379,11 @@ async def main() -> int:
         ):
             t = await pressed_transform(sel)
             check(f"{name} moves on press", t not in ("none", "matrix(1, 0, 0, 1, 0, 0)"), t)
+
+        await pg.evaluate("go('issue')")
+        await pg.wait_for_timeout(400)
+        t = await pressed_transform(".terms summary")
+        check("terms summary moves on press", t not in ("none", "matrix(1, 0, 0, 1, 0, 0)"), t)
 
         await pg.evaluate("go('settings')")
         await pg.wait_for_timeout(400)

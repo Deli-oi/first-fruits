@@ -84,6 +84,18 @@ h3{font-size:23px;margin:26px 0 6px;font-weight:600;text-wrap:balance}
 .note p{font-size:18px;line-height:1.62;margin:0 0 14px;max-width:64ch}
 .kind{font-size:15px;color:var(--mute);font-style:italic;margin:0 0 10px}
 .rule{height:1px;background:var(--rule);margin:24px 0;border:0}
+/* Terms before the article. Open by default, because the point is to read them first;
+   collapsible because once a term is known, scrolling past it every morning is friction. */
+.terms{margin:12px 0 16px;background:var(--card);border:1px solid var(--rule);border-radius:10px}
+.terms summary{display:flex;align-items:center;min-height:44px;padding:0 14px;cursor:pointer;
+  font:600 14px/1.3 inherit;color:var(--dim);list-style:none}
+.terms summary::-webkit-details-marker{display:none}
+.terms summary::after{content:'\203A';margin-left:auto;font-size:19px;transition:transform 150ms ease}
+.terms[open] summary::after{transform:rotate(90deg)}
+.terms summary:focus-visible{outline:2px solid var(--ink);outline-offset:-2px;border-radius:10px}
+.terms dl{margin:0;padding:0 14px 12px}
+.terms dt{font-weight:600;margin-top:10px}
+.terms dd{margin:2px 0 0;color:var(--dim)}
 .fig{margin:14px 0 18px;padding:14px;background:var(--card);border:1px solid var(--rule);border-radius:10px}
 .fig svg{display:block;max-width:100%;height:auto}
 math{font-size:1.02em}
@@ -197,13 +209,14 @@ math[display=block]{display:block;overflow-x:auto;overflow-y:hidden;padding:4px 
    now gives way slightly under the finger. Fast in, slower out, so it answers immediately.
    The default grey tap flash is suppressed because this replaces it; without one or the other
    there is no feedback at all. */
-.bar button,.row,.cta,.opt,.inrow button,.warn button,.jot{
+.bar button,.row,.cta,.opt,.inrow button,.warn button,.jot,.terms summary{
   -webkit-tap-highlight-color:transparent;
   transform-origin:center;
   transition:transform 150ms cubic-bezier(.2,.8,.3,1),background-color 150ms ease,
              border-color 150ms ease,color 150ms ease,opacity 150ms ease;
 }
-.bar button:active,.cta:active,.opt:active,.inrow button:active,.warn button:active,.jot:active{
+.bar button:active,.cta:active,.opt:active,.inrow button:active,.warn button:active,.jot:active,
+.terms summary:active{
   transform:scale(.96);
   transition-duration:60ms;   /* in quickly, out at the slower rate above */
 }
@@ -213,14 +226,14 @@ math[display=block]{display:block;overflow-x:auto;overflow-y:hidden;padding:4px 
 .static:active,.cta[disabled]:active,.cta[aria-busy=true]:active,.opt[disabled]:active{transform:none}
 
 @media(prefers-reduced-motion:reduce){
-  .bar button,.row,.cta,.opt,.inrow button,.warn button,.jot{
+  .bar button,.row,.cta,.opt,.inrow button,.warn button,.jot,.terms summary{
     transition:background-color 150ms ease,border-color 150ms ease,color 150ms ease}
   .bar button:active,.row:active,.cta:active,.opt:active,
-  .inrow button:active,.warn button:active,.jot:active{transform:none}
+  .inrow button:active,.warn button:active,.jot:active,.terms summary:active{transform:none}
 }
 </style></head><body><div id="app"></div>
 <script>
-const DATA={"readings": {"cite": "Daniel 7 and Luke 21", "gist": "Sample placeholder. The real app fetches the day's Mass readings at 6:00 and shows a short summary here, with the full citation."}, "flag": null, "articles": [{"tag": "Missed news, sample copy", "title": "Why central banks watch the job market", "body": ["A central bank cares about jobs because wages feed into prices. When hiring is strong and workers are scarce, employers pay more, and that tends to push inflation up.", "So a surprisingly strong jobs report can move interest rate expectations even when nothing else has changed."]}, {"tag": "Research in today\u2019s field, sample copy", "title": "Retrieval practice beats rereading", "body": ["In a well-known 2006 study, Roediger and Karpicke had students read a passage and then either reread it or take a recall test on it.", "A week later, the students who had been tested remembered more than the students who had reread. Pulling a fact out of memory strengthens it more than seeing it again.", "This is the idea behind the morning recall gate."]}, {"tag": "Wildcard, sample copy", "title": "The Antikythera mechanism", "body": ["Divers found this corroded bronze device in a shipwreck off the Greek island of Antikythera in 1901.", "It dates to roughly the second or first century BC. It used a train of gears to model the motions of the sun and moon and to predict eclipses.", "Nothing of comparable complexity appears in the record for well over a thousand years afterwards."]}], "quiz": [{"q": "What did central banks watch because wages feed into prices?", "o": ["The job market", "Rainfall", "Stock splits", "Shipping rates"], "a": 0}, {"q": "Strong hiring tends to push inflation which way?", "o": ["Down", "Up", "No effect", "Only on weekends"], "a": 1}, {"q": "In the 2006 study, what did one group do after reading?", "o": ["Took a recall test", "Slept", "Highlighted", "Left the room"], "a": 0}, {"q": "A week later, who remembered more?", "o": ["The rereaders", "The tested group", "Both the same", "Neither"], "a": 1}, {"q": "Why does retrieval practice work?", "o": ["It is quicker", "Pulling a fact from memory strengthens it", "It is more fun", "It avoids notes"], "a": 1}, {"q": "Where was the Antikythera mechanism found?", "o": ["A Greek shipwreck", "An Egyptian tomb", "A Roman villa", "A Turkish library"], "a": 0}, {"q": "What did it predict?", "o": ["Harvests", "Eclipses", "Wars", "Tides only"], "a": 1}, {"q": "When was it found?", "o": ["1801", "1901", "1951", "2001"], "a": 1}], "audio": "https://platform.r2.fish.audio/tasks/2026-11-27/23f0e03461004d938d91794d86df386e.mp3", "date": "Friday, 27 November", "name": "Eli", "mode": "Sample content", "badge": "Preview", "events": [{"start": "08:00", "end": "09:30", "title": "Morning block", "note": "Deep work"}, {"start": "10:00", "end": "11:50", "title": "Lecture", "note": ""}, {"start": "12:00", "end": "13:30", "title": "Lunch with a friend", "note": ""}, {"start": "14:00", "end": "15:50", "title": "Study session", "note": "Library"}, {"start": "17:00", "end": "18:00", "title": "Gym", "note": ""}], "mail": [{"from": "A recruiter", "subject": "Interview scheduling", "why": "Needs a reply"}, {"from": "A club", "subject": "Annual meeting Tuesday", "why": ""}, {"from": "A friend", "subject": "Weekend plans", "why": ""}], "files": [{"title": "Applications tracker", "kind": "Spreadsheet", "when": "Mon"}, {"title": "Project notes", "kind": "Document", "when": "Sat"}, {"title": "Meeting summary", "kind": "Markdown", "when": "Fri"}], "evening": [{"t": "Ship the preview", "done": true, "src": "Detected: commit in your repository"}, {"t": "Reply to the recruiter", "done": false, "src": "No sent mail found"}, {"t": "Read the chapter", "done": true, "src": "Detected: Claude chat on the topic"}], "preset": {"same_origin": true}};
+const DATA={"readings": {"cite": "Daniel 7 and Luke 21", "gist": "Sample placeholder. The real app fetches the day's Mass readings at 6:00 and shows a short summary here, with the full citation."}, "flag": null, "articles": [{"tag": "Missed news, sample copy", "title": "Why central banks watch the job market", "terms": [{"term": "Sample term", "short": "Sample definition, not real content. The real issue defines every term the article uses."}, {"term": "Tightening", "short": "Sample definition. Raising interest rates to slow borrowing and spending."}], "body": ["A central bank cares about jobs because wages feed into prices. When hiring is strong and workers are scarce, employers pay more, and that tends to push inflation up.", "So a surprisingly strong jobs report can move interest rate expectations even when nothing else has changed."]}, {"tag": "Research in today\u2019s field, sample copy", "title": "Retrieval practice beats rereading", "body": ["In a well-known 2006 study, Roediger and Karpicke had students read a passage and then either reread it or take a recall test on it.", "A week later, the students who had been tested remembered more than the students who had reread. Pulling a fact out of memory strengthens it more than seeing it again.", "This is the idea behind the morning recall gate."]}, {"tag": "Wildcard, sample copy", "title": "The Antikythera mechanism", "body": ["Divers found this corroded bronze device in a shipwreck off the Greek island of Antikythera in 1901.", "It dates to roughly the second or first century BC. It used a train of gears to model the motions of the sun and moon and to predict eclipses.", "Nothing of comparable complexity appears in the record for well over a thousand years afterwards."]}], "quiz": [{"q": "What did central banks watch because wages feed into prices?", "o": ["The job market", "Rainfall", "Stock splits", "Shipping rates"], "a": 0}, {"q": "Strong hiring tends to push inflation which way?", "o": ["Down", "Up", "No effect", "Only on weekends"], "a": 1}, {"q": "In the 2006 study, what did one group do after reading?", "o": ["Took a recall test", "Slept", "Highlighted", "Left the room"], "a": 0}, {"q": "A week later, who remembered more?", "o": ["The rereaders", "The tested group", "Both the same", "Neither"], "a": 1}, {"q": "Why does retrieval practice work?", "o": ["It is quicker", "Pulling a fact from memory strengthens it", "It is more fun", "It avoids notes"], "a": 1}, {"q": "Where was the Antikythera mechanism found?", "o": ["A Greek shipwreck", "An Egyptian tomb", "A Roman villa", "A Turkish library"], "a": 0}, {"q": "What did it predict?", "o": ["Harvests", "Eclipses", "Wars", "Tides only"], "a": 1}, {"q": "When was it found?", "o": ["1801", "1901", "1951", "2001"], "a": 1}], "audio": "https://platform.r2.fish.audio/tasks/2026-11-27/23f0e03461004d938d91794d86df386e.mp3", "date": "Friday, 27 November", "name": "Eli", "mode": "Sample content", "badge": "Preview", "events": [{"start": "08:00", "end": "09:30", "title": "Morning block", "note": "Deep work"}, {"start": "10:00", "end": "11:50", "title": "Lecture", "note": ""}, {"start": "12:00", "end": "13:30", "title": "Lunch with a friend", "note": ""}, {"start": "14:00", "end": "15:50", "title": "Study session", "note": "Library"}, {"start": "17:00", "end": "18:00", "title": "Gym", "note": ""}], "mail": [{"from": "A recruiter", "subject": "Interview scheduling", "why": "Needs a reply"}, {"from": "A club", "subject": "Annual meeting Tuesday", "why": ""}, {"from": "A friend", "subject": "Weekend plans", "why": ""}], "files": [{"title": "Applications tracker", "kind": "Spreadsheet", "when": "Mon"}, {"title": "Project notes", "kind": "Document", "when": "Sat"}, {"title": "Meeting summary", "kind": "Markdown", "when": "Fri"}], "evening": [{"t": "Ship the preview", "done": true, "src": "Detected: commit in your repository"}, {"t": "Reply to the recruiter", "done": false, "src": "No sent mail found"}, {"t": "Read the chapter", "done": true, "src": "Detected: Claude chat on the topic"}], "preset": {"same_origin": true}};
 const $=s=>document.querySelector(s);
 const MOCK=JSON.parse(JSON.stringify(DATA));
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -241,6 +254,15 @@ function renderTex(tex,display){
   }
 }
 const MATH=/\\\$|\$\$([\s\S]+?)\$\$|\$((?:\\.|[^$\\\n])+?)\$/g;
+// Terms come before the article body: Eli asked to see every term and abbreviation up
+// front rather than meeting an unexplained one mid-paragraph. Maths is allowed in a
+// definition, so these go through withMath too.
+function termsBlock(terms){
+  if(!terms||!terms.length)return '';
+  return `<details class="terms" open><summary>Terms first (${terms.length})</summary><dl>`
+    +terms.map(t=>`<dt>${withMath(t.term)}</dt><dd>${withMath(t.short)}</dd>`).join('')
+    +`</dl></details>`;
+}
 function withMath(text){
   const s=String(text);
   if(s.indexOf('$')<0)return esc(s);
@@ -351,7 +373,7 @@ async function loadLive(){
       readings:{cite:I.readings.map(r=>r.reference).join(' and '),
                 gist:I.reflection||I.readings.map(r=>r.text).join(' ')},
       flag:I.critical&&I.critical.length?I.critical.join(' '):null,
-      articles:I.articles.map(a=>({tag:KIND[a.kind]||a.kind,title:a.title,svg:a.svg||'',body:a.body.split(/\n\s*\n/)})),
+      articles:I.articles.map(a=>({tag:KIND[a.kind]||a.kind,title:a.title,svg:a.svg||'',terms:a.terms||[],body:a.body.split(/\n\s*\n/)})),
       quiz:Q.map(q=>({id:q.id,q:q.prompt,o:q.choices}))});
     any=true;srcs.issue='live';
   }else{miss.push('the issue and recall questions');
@@ -597,6 +619,7 @@ function archive(){
       <h3>${esc((i.readings||[]).map(r=>r.reference).join(' and '))}</h3>
       <p>${esc(i.reflection||'')}</p><hr class="rule">
       ${(i.articles||[]).map(a=>`<h3>${esc(a.title)}</h3><p class="kind">${esc(KIND[a.kind]||a.kind)}</p>`
+        +termsBlock(a.terms)
         +(a.svg?`<figure class="fig">${sanitizeSvg(a.svg)}</figure>`:'')
         +a.body.split(/\n\s*\n/).map(x=>`<p>${withMath(x)}</p>`).join('')).join('<hr class="rule">')}</div>`;
   }
@@ -612,6 +635,7 @@ function archive(){
 function issue(){
   const guard=sampleGuard('issue','Morning Issue');if(guard)return bar()+guard;
   const a=DATA.articles.map(x=>`<h3>${esc(x.title)}</h3><p class="kind">${esc(x.tag)}</p>`
+    +termsBlock(x.terms)
     +(x.svg?`<figure class="fig">${sanitizeSvg(x.svg)}</figure>`:'')
     +x.body.map(p=>`<p>${withMath(p)}</p>`).join('')).join('<hr class="rule">');
   return bar()+`<div class="wrap note"><p class="kind">Morning issue</p><h1 style="font-size:30px">${esc(DATA.date)}</h1>

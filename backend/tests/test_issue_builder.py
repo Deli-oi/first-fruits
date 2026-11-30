@@ -36,3 +36,27 @@ async def test_build_gives_up_after_retries():
 def test_issue_length_is_about_a_15_minute_read():
     words = make_issue("2026-11-27").word_count()
     assert 1500 < words < 3500
+
+
+def test_terms_survive_a_json_round_trip():
+    """Eli reads the terms before the article, so they have to come back out of the
+    database with the article. A missing list is fine; a dropped one is not."""
+    from app.models import Article
+
+    a = Article.model_validate_json(
+        Article(
+            kind="tech",
+            title="t",
+            body="b",
+            terms=[{"term": "KV cache", "short": "Stored keys and values."}],
+        ).model_dump_json()
+    )
+    assert [t.term for t in a.terms] == ["KV cache"]
+    assert a.terms[0].short.endswith("values.")
+
+
+def test_an_article_without_terms_is_still_valid():
+    """The short body piece rarely needs definitions, so terms must stay optional."""
+    from app.models import Article
+
+    assert Article(kind="body", title="t", body="b").terms == []

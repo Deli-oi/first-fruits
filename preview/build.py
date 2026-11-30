@@ -3,7 +3,10 @@ shared={
 "readings":{"cite":"Daniel 7 and Luke 21","gist":"Sample placeholder. The real app fetches the day's Mass readings at 6:00 and shows a short summary here, with the full citation."},
 "flag":None,
 "articles":[
- {"tag":"Missed news, sample copy","title":"Why central banks watch the job market","body":["A central bank cares about jobs because wages feed into prices. When hiring is strong and workers are scarce, employers pay more, and that tends to push inflation up.","So a surprisingly strong jobs report can move interest rate expectations even when nothing else has changed."]},
+ {"tag":"Missed news, sample copy","title":"Why central banks watch the job market",
+  "terms":[{"term":"Sample term","short":"Sample definition, not real content. The real issue defines every term the article uses."},
+           {"term":"Tightening","short":"Sample definition. Raising interest rates to slow borrowing and spending."}],
+  "body":["A central bank cares about jobs because wages feed into prices. When hiring is strong and workers are scarce, employers pay more, and that tends to push inflation up.","So a surprisingly strong jobs report can move interest rate expectations even when nothing else has changed."]},
  {"tag":"Research in today\u2019s field, sample copy","title":"Retrieval practice beats rereading","body":["In a well-known 2006 study, Roediger and Karpicke had students read a passage and then either reread it or take a recall test on it.","A week later, the students who had been tested remembered more than the students who had reread. Pulling a fact out of memory strengthens it more than seeing it again.","This is the idea behind the morning recall gate."]},
  {"tag":"Wildcard, sample copy","title":"The Antikythera mechanism","body":["Divers found this corroded bronze device in a shipwreck off the Greek island of Antikythera in 1901.","It dates to roughly the second or first century BC. It used a train of gears to model the motions of the sun and moon and to predict eclipses.","Nothing of comparable complexity appears in the record for well over a thousand years afterwards."]}],
 "quiz":[
