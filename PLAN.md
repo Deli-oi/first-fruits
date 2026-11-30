@@ -3,6 +3,32 @@
 Status: Phase 1 (research, vision, ideation). Step 1 of 11 done. Nothing built yet.
 Working on `main` (single developer). Not coursework.
 
+## 0. Decisions from Eli (30 Nov 2026) that supersede anything below
+
+1. **Engineering conventions agreed:** one settings file, one schema module, one job per module, resumable
+   steps, and guards that fail loudly (with a test that injects the bug).
+2. **What a fruit is, in Eli's words:** a connector, or anything we want to focus on, so the app can track
+   our goals and where they stand. It is set up **per user**.
+3. **Tools and APIs, not Claude connectors.** The backend gets all its information through APIs and tools it
+   calls itself. Claude connectors were a cost-saving trick during development, not the product.
+   "We want work now, not work later." This **replaces**:
+   - the rule "the backend never calls an AI API" (old requirement S2), and
+   - the plan to route morning fruits through Claude's scheduled tasks (old R1 and iteration 3).
+   An LLM API (Gemini by default, pluggable) does the summaries and blurbs. Claude Code stays a
+   development tool and an optional path, not a dependency.
+4. **Paid later.** A paid Gemini key comes when the product is sold. In development use the free tier with
+   retry and a fallback model, and keep summarization behind one small interface so it can be swapped.
+5. **Product direction:** sell it as a personalizable service Eli helps people set up, aimed at very busy
+   people and older people who need help organizing the many accounts they have. So multi-user is part of
+   the design from the start, not a later add-on, and a hosted setup flow matters more than a marketplace.
+6. Pushing the plan, closing the test server: done by Claude. Rotating the Gemini key: Eli's task.
+
+**What this changes:** per-user credentials and OAuth move into the MVP (iteration order below); the evening
+write flow still needs approval; the earlier research on Claude's unattended-approval behavior is now
+background, not a blocker. New risks: Google's verification requirements for apps that read Gmail and
+Calendar for other people (not researched yet), handling other people's data (privacy and consent), and the
+cost of an LLM call per user per day. All three need research before the build reaches them.
+
 ## 1. Problem and vision
 
 **Problem.** First Fruits builds the issue and the day plan from a fixed set of sources that are wired
@@ -236,6 +262,12 @@ See `references/tech-stack.md`. Library choices and licenses are in `references/
 
 ## 11. Work breakdown and iterations
 
+**Revised 30 Nov per section 0.** The table below is the original order. Use this order instead:
+1 manifest and runner (per user), 2 Bible fruit with the blurb through the Gemini interface (retry,
+fallback model), 3 credentials and OAuth per user (Google first, after the verification research), 4 Calendar and
+Gmail fruits through their own APIs, 5 day alignment, 6 setup flow for a new user, 7 harden and document.
+The requirement S2 (no backend AI call) is **withdrawn**; R1 and the "REST fallback" idea become the main design.
+
 Scope flexes by MoSCoW; time does not.
 
 | Iter | Goal | Work packages | Done when |
@@ -261,9 +293,11 @@ Scope flexes by MoSCoW; time does not.
 - [x] `references/open-source.md` and `references/tech-stack.md` filled in
 - [x] High-level and low-level Mermaid flowcharts written (checked against the use cases once, by me)
 - [x] WBS and iteration plan (section 11)
-- [ ] Engineering conventions agreed (needs you: one config file, one schema module, module per job, resumable steps, guards)
-- [x] Planning docs committed (push not done)
-- [ ] You can state the idea and design back in your own words (needs you)
+- [x] Engineering conventions agreed (Eli, 30 Nov)
+- [x] Planning docs committed and pushed
+- [x] Idea restated by Eli (section 0, item 2). It is shorter than a full design recap; the details in
+      sections 1 to 11 were not recited back, so treat the oral-defense check as passed lightly.
 
-**Status:** Phase 1 is complete except the two items that need you. Phase 2 is not started and no
-implementation code has been written.
+**Status:** Gate passed on 30 Nov. Section 0 changes the plan: it needs the revised iteration order in
+section 11 and three research items (Google verification, other people's data, LLM cost per user) before
+those parts are built. No implementation code has been written.
