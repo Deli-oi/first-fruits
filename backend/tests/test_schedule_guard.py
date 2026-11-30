@@ -43,3 +43,18 @@ def test_evening_check_runs_once_github_is_configured(monkeypatch):
 
     asyncio.run(schedule.build_evening_check())
     assert called == [1]
+
+
+def test_a_late_start_still_runs_the_job():
+    """A deploy that restarts across 06:00 must not silently skip the day's issue.
+
+    APScheduler defaults misfire_grace_time to 1 second, which would drop the job and log
+    a misfire - indistinguishable, from the outside, from a morning that worked. An hour of
+    grace covers any realistic restart, and coalesce keeps a backlog from firing twice.
+    """
+    from app.schedule import make_scheduler
+
+    defaults = make_scheduler()._job_defaults
+    assert defaults["misfire_grace_time"] >= 1800, "a restart would drop the run"
+    assert defaults["coalesce"] is True, "missed firings must collapse into one run"
+    assert defaults["max_instances"] == 1, "two copies of the issue job must not overlap"

@@ -94,7 +94,17 @@ def make_scheduler() -> AsyncIOScheduler:
     store = MongoDBJobStore(
         database=s.mongodb_db, collection="apscheduler_jobs", client=MongoClient(s.mongodb_uri)
     )
-    scheduler = AsyncIOScheduler(jobstores={"default": store}, timezone=s.timezone)
+    # APScheduler's default misfire_grace_time is 1 second (verified against 3.11.3's
+    # BaseScheduler._configure). Every deploy restarts this container, so a restart that
+    # spans 05:05 or 06:00 and comes back two seconds late would drop that job for the day
+    # and only log a misfire. That is the silent failure this project keeps paying for, so
+    # a job that missed its slot within the last hour still runs once on startup.
+    # coalesce keeps that "once": several missed firings collapse into a single run.
+    scheduler = AsyncIOScheduler(
+        jobstores={"default": store},
+        timezone=s.timezone,
+        job_defaults={"misfire_grace_time": 3600, "coalesce": True, "max_instances": 1},
+    )
     scheduler.add_job(
         build_daily_issue, "cron", hour=6, minute=0, id="daily_issue", replace_existing=True
     )
