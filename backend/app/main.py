@@ -1,7 +1,7 @@
 import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Request
@@ -21,6 +21,10 @@ from .models import (
     Note,
     NoteRequest,
     PublicQuestion,
+    Question,
+    QuestionFeedback,
+    ReviewAnswers,
+    ReviewItem,
     SkipRequest,
     SubmitAnswers,
     Task,
@@ -170,16 +174,86 @@ async def quiz_submit(body: SubmitAnswers, store: Store = Depends(get_store)) ->
         return GateResponse(result="locked", score=0.0, tries_used=tries)
 
     outcomes = [body.answers.get(q.id) == q.answer_index for q in issue.questions]
-    for q, ok in zip(issue.questions, outcomes):
-        card_id = f"{day}:{q.id}"
-        state = await store.get_card(card_id) or recall.new_card_state()
-        new_state, due = recall.review(state, ok)
-        await store.put_card(card_id, new_state, due.isoformat())
+    # Only the first attempt schedules the cards. By the second the reader has been told his
+    # score and has seen the same eight questions, so those answers measure the retry, not
+    # what he remembered, and counting them would also review each card twice in one sitting.
+    if tries == 0:
+        for q, ok in zip(issue.questions, outcomes):
+            card_id = f"{day}:{q.id}"
+            state = await store.get_card(card_id) or recall.new_card_state()
+            new_state, due = recall.review(state, ok)
+            await store.put_card(card_id, new_state, _utc(due))
 
     result = recall.gate_result(outcomes, tries_used=tries + 1)
     value = recall.score(outcomes)
     await store.record_attempt(day, value, passed=result == "unlocked")
-    return GateResponse(result=result, score=value, tries_used=tries + 1)
+    # The right answers go out only once the gate has resolved. After a failed first attempt
+    # they stay back, or the second attempt would be copied out of the first.
+    review = (
+        [recall.feedback(q, body.answers.get(q.id)) for q in issue.questions]
+        if result != "retry"
+        else []
+    )
+    return GateResponse(result=result, score=value, tries_used=tries + 1, review=review)
+
+
+def _utc(dt: datetime) -> str:
+    """One format for every stored due time, so comparing the strings is comparing the times."""
+    return dt.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+async def _due_reviews(store: Store) -> list[tuple[str, Question, str]]:
+    """Earlier days' questions that are due, as (card id, question, day), most overdue first.
+
+    A card whose issue or question no longer exists is skipped rather than raising, so one
+    orphan can't take the whole review down.
+    """
+    day = today()
+    cutoff = _utc(recall.end_of_day_utc(day, get_settings().timezone))
+    issues: dict[str, Issue | None] = {}
+    found: list[tuple[str, Question, str]] = []
+    for card_id in await store.due_cards(cutoff, exclude_day=day, limit=50):
+        card_day, _, qid = card_id.partition(":")
+        if card_day not in issues:
+            issues[card_day] = await store.get_issue(card_day)
+        issue = issues[card_day]
+        q = next((x for x in issue.questions if x.id == qid), None) if issue else None
+        if q is not None:
+            found.append((card_id, q, card_day))
+        if len(found) == recall.REVIEW_LIMIT:
+            break
+    return found
+
+
+@app.get("/quiz/review", dependencies=auth)
+async def quiz_review(store: Store = Depends(get_store)) -> list[ReviewItem]:
+    """Up to three earlier questions that are due today. Empty is a real answer: nothing due."""
+    return [
+        ReviewItem(id=cid, day=d, prompt=q.prompt, choices=q.choices)
+        for cid, q, d in await _due_reviews(store)
+    ]
+
+
+@app.post("/quiz/review", dependencies=auth)
+async def quiz_review_submit(body: ReviewAnswers, store: Store = Depends(get_store)) -> list[QuestionFeedback]:
+    """Grade the review answers, move each card's due date, and show the right answers at once.
+
+    Only cards that are due are graded. That is also what makes a double submit harmless: the
+    first one moves the due date into the future, so the second finds nothing due and does
+    nothing, rather than reviewing the same card twice. Review never touches the gate.
+    """
+    out: list[QuestionFeedback] = []
+    for card_id, q, card_day in await _due_reviews(store):
+        chosen = body.answers.get(card_id)
+        if chosen is None:
+            continue
+        state = await store.get_card(card_id)
+        if state is None:
+            continue
+        new_state, due = recall.review(state, chosen == q.answer_index)
+        await store.put_card(card_id, new_state, _utc(due))
+        out.append(recall.feedback(q, chosen, id=card_id, day=card_day))
+    return out
 
 
 @app.post("/quiz/skip", dependencies=auth)
@@ -387,4 +461,13 @@ async def dev_seed(store: Store = Depends(get_store)) -> dict:
         await store.put_task(t)
     # Clear the day's recall attempts so the gate can be exercised repeatedly in a test run.
     getattr(store, "attempts", []).clear()
-    return {"seeded": day}
+    # Three earlier-day questions that are already due, so the review step has something to
+    # show. Demo data in a dev-only route, like everything else seeded here.
+    getattr(store, "cards", {}).clear()
+    earlier = (datetime.fromisoformat(day) - timedelta(days=2)).date().isoformat()
+    await store.save_issue(demo_issue(earlier))
+    overdue = datetime.now(timezone.utc) - timedelta(hours=6)
+    for n in range(3):
+        state, _ = recall.review(recall.new_card_state(), False, now=overdue - timedelta(days=1))
+        await store.put_card(f"{earlier}:q{n}", state, _utc(overdue))
+    return {"seeded": day, "review_from": earlier}

@@ -22,6 +22,7 @@ class Store(Protocol):
     async def record_attempt(self, day: str, score: float, passed: bool) -> None: ...
     async def get_card(self, card_id: str) -> dict | None: ...
     async def put_card(self, card_id: str, state: dict, due: str) -> None: ...
+    async def due_cards(self, before: str, exclude_day: str, limit: int) -> list[str]: ...
     async def list_tasks(self, day: str) -> list[Task]: ...
     async def put_task(self, task: Task) -> None: ...
     async def get_task(self, task_id: str) -> Task | None: ...
@@ -125,6 +126,22 @@ class MongoStore:
             {"_id": card_id}, {"_id": card_id, "state": state, "due": due}, upsert=True
         )
 
+    async def due_cards(self, before: str, exclude_day: str, limit: int) -> list[str]:
+        """Card ids due before the cutoff, most overdue first, leaving out today's own cards.
+
+        Today's cards are excluded because they were only just asked; a card is never its own
+        review. `due` is an ISO 8601 UTC string, so comparing strings is comparing times.
+        """
+        cur = (
+            self.db.quiz_cards.find(
+                {"due": {"$lt": before}, "_id": {"$not": {"$regex": f"^{exclude_day}:"}}},
+                {"_id": 1},
+            )
+            .sort("due", 1)
+            .limit(limit)
+        )
+        return [d["_id"] async for d in cur]
+
     async def list_tasks(self, day: str) -> list[Task]:
         return [Task(**d) async for d in self.db.tasks.find({"date": day}, {"_id": 0})]
 
@@ -224,6 +241,14 @@ class InMemoryStore:
 
     async def put_card(self, card_id: str, state: dict, due: str) -> None:
         self.cards[card_id] = {"state": state, "due": due}
+
+    async def due_cards(self, before: str, exclude_day: str, limit: int) -> list[str]:
+        rows = [
+            (c["due"], cid)
+            for cid, c in self.cards.items()
+            if c["due"] < before and not cid.startswith(f"{exclude_day}:")
+        ]
+        return [cid for _due, cid in sorted(rows)[:limit]]
 
     async def list_tasks(self, day: str) -> list[Task]:
         return [t for t in self.tasks.values() if t.date == day]

@@ -42,6 +42,10 @@ class Question(BaseModel):
     choices: list[str] = Field(min_length=2, max_length=5)
     answer_index: int
     topic: str = ""  # which reading or article it tests
+    # One or two sentences on why the right answer is right. Shown only after the gate
+    # resolves, never before, so it cannot leak the answer to a retry. Empty is allowed so
+    # older issues still load; the app then shows the correct answer without a reason.
+    explanation: str = Field(default="", max_length=600)
 
     @field_validator("answer_index")
     @classmethod
@@ -101,10 +105,44 @@ class SkipRequest(BaseModel):
     reason: str = Field(default="", max_length=200)
 
 
+class QuestionFeedback(BaseModel):
+    """One question after it has been answered: what was chosen and what was right.
+
+    id is the question id for today's quiz and the card id (day:qid) for an earlier day's
+    question that came back for review. `day` is empty for today's.
+    """
+
+    id: str
+    prompt: str
+    choices: list[str]
+    chosen: int | None
+    correct_index: int
+    correct: bool
+    explanation: str = ""
+    day: str = ""
+
+
 class GateResponse(BaseModel):
     result: Literal["unlocked", "retry", "locked"]
     score: float
     tries_used: int
+    # Filled in only when the gate has resolved (unlocked, or out of tries). On "retry" it is
+    # empty on purpose: showing the right answers before a second attempt would turn the
+    # retry into copying them out.
+    review: list[QuestionFeedback] = Field(default_factory=list)
+
+
+class ReviewItem(BaseModel):
+    """An earlier day's question that FSRS says is due. No answer, like PublicQuestion."""
+
+    id: str  # the card id, "YYYY-MM-DD:qN"
+    day: str
+    prompt: str
+    choices: list[str]
+
+
+class ReviewAnswers(BaseModel):
+    answers: dict[str, int]  # card id -> chosen index
 
 
 class Task(BaseModel):

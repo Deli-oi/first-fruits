@@ -11,11 +11,14 @@ SETUP
 - Load the MongoDB Atlas tools with ToolSearch if needed. Call remote-atlas-connect with projectId 6b08e756a5de7d669fd15af7 and clusterName Smart-Alarm. Use database "smart_alarm" and the returned connectionId.
 
 - Check collection "issues" for a document with date D. Skip steps 1 and 2 and continue from
-  step 3 ONLY IF BOTH hold: its article bodies come to 1,800 words or more, AND every article's
-  "kind" is one of "tech", "howto" or "body". Anything else means it is a stub, or an issue
-  written to the old brief (kinds "missed_news", "research" or "wildcard", subjects like Fed
-  rates and macroeconomics), so build a new one and replace it. Word count alone is not enough:
-  a long issue on the wrong subjects is still the wrong issue. Build it in full FIRST, then write it with a single update-many upsert on
+  step 3 ONLY IF ALL FOUR hold: its article bodies come to 1,800 words or more, AND every
+  article's "kind" is one of "tech", "howto" or "body", AND the first article has a non-empty
+  "terms" list, AND every question has a non-empty "explanation". Anything else means it is a
+  stub, or an issue written to an older brief (kinds "missed_news", "research" or "wildcard",
+  subjects like Fed rates and macroeconomics, or no terms or explanations because it predates
+  those fields), so build a new one and replace it. Word count alone is not enough: a long issue
+  on the wrong subjects, or one that gives him no definitions and no reasons, is still the wrong
+  issue. Build the replacement in full FIRST, then write it with a single update-many upsert on
   {"date": D}, so a run that fails halfway leaves him with the old issue rather than nothing.
 
 1. READINGS. Read them from the database, not from the web. find in collection "readings" where
@@ -105,6 +108,8 @@ SETUP
    one formula with its terms defined underneath, and for the body article a dose or a ratio.
    Prose that reads fine as prose stays prose. A malformed expression renders as its own visible
    source rather than disappearing, so a mistake shows on the page instead of failing silently.
+   Maths works the same way in the terms list, the readings paraphrase, and quiz prompts,
+   choices and explanations.
 
    HOW TO WRITE IT: teach one thing properly rather than surveying five. Concrete worked examples
    with real numbers beat abstractions, and this is a stated and repeated preference. Plain prose,
@@ -118,16 +123,24 @@ SETUP
    "reflection": 2 sentences connecting today's readings to the day. "critical": an array, empty
    on almost all days; only add a sentence if something genuinely critical has happened.
    Write 8 multiple-choice questions on the readings and both articles (4 choices each, exactly
-   one correct, vary which position is right). Each: id "q0".."q7", prompt, choices, answer_index.
+   one correct, vary which position is right). Each: id "q0".."q7", prompt, choices,
+   answer_index, explanation.
+
+   EXPLANATIONS. Every question carries an "explanation": one or two plain sentences on why the
+   right answer is right, written for someone who has just got it wrong. Name the mechanism or
+   the number; do not restate the answer. The app shows it only after the quiz is settled, never
+   before, so it may refer to the answer freely. Questions must be answerable from the readings
+   or the two articles as written, so that the explanation is a reminder of something he read
+   and not new material. The same maths rules apply inside it.
 
    Issue document shape (write with update-many upsert on {"date": D} into collection "issues"):
    {"date": D, "readings": [{"label": str, "reference": str, "text": str}], "reflection": str,
     "critical": [], "articles": [{"kind": "tech"|"howto"|"body", "title": str, "body": str,
-    "svg": str, "terms": [{"term": str, "short": str}]}], "questions": [{"id": str, "prompt": str, "choices": [str,str,str,str],
-    "answer_index": int}]}
+    "svg": str, "terms": [{"term": str, "short": str}]}], "questions": [{"id": str, "prompt": str,
+    "choices": [str,str,str,str], "answer_index": int, "explanation": str}]}
 
 3. DAY PLAN. Google Calendar list_events for D from 00:00 to 24:00. Timed events become {"start": "HH:MM", "end": "HH:MM", "title": str, "location": str, "all_day": false} in local 24-hour time; put all-day items in "notes" text instead. Gmail search_threads query "in:inbox newer_than:2d" pageSize 10: keep up to 6 that matter to him (skip promotions and automated receipts), each {"sender": str, "subject": str}. Write it with update-many upsert on {"date": D} into "day_plans": {"$set": {"date": D, "events": [...], "mail": [...], "notes": str}}.
 
 4. TASKS. Find yesterday's tasks in collection "tasks" (date = D minus one day) with status "open" or "not_done"; copy each to D as a new document with id "D:tN" (N from 1), status "open", note "Carried over", push_to "", source "". Add up to 3 new tasks only if something in today's calendar or inbox clearly needs action; set source "gmail" or "calendar" and note "Suggested". Skip tasks for D that already exist (same title). Write each with update-many upsert on its {"id": ...}. Task document shape: {"id": str, "date": D, "title": str, "status": "open", "note": str, "push_to": "", "source": str}.
 
-5. CHECK. Read the documents back with find, and finish with a short report: what was written, how many words the two article bodies came to, where the readings came from, and anything that was skipped or that stopped for approval.
+5. CHECK. Read the documents back with find, and finish with a short report: the title and word count of each article, how many terms you defined for article one, whether every question has an explanation, whether you drew a diagram, whether any maths survived the write with single backslashes, where the readings came from, and anything that was skipped or that stopped for approval.

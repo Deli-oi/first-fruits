@@ -25,7 +25,15 @@ def demo_issue(day: str) -> Issue:
             Article(kind="wildcard", title="The Antikythera mechanism", body="An ancient geared device. " * 40),
         ],
         questions=[
-            Question(id=f"q{i}", prompt=p, choices=c, answer_index=a) for i, (p, c, a) in enumerate(_QA)
+            Question(
+                id=f"q{i}",
+                prompt=p,
+                choices=c,
+                answer_index=a,
+                # Only the first has a reason, so the app is exercised both with one and without.
+                explanation="Sample explanation, not real content. Wages feed into prices." if i == 0 else "",
+            )
+            for i, (p, c, a) in enumerate(_QA)
         ],
     )
 

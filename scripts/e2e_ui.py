@@ -71,6 +71,12 @@ async def main() -> int:
         await pg.click("#sv")
         await pg.wait_for_timeout(2500)
 
+        async def answer(picks):
+            """Pick option n (1-based) for each question, then press the primary button."""
+            for n in picks:
+                await pg.click(f".opt:nth-of-type({n})")
+                await pg.click(".cta")
+
         # --- the morning run
         print("morning")
         await pg.click("text=‹ Notes")
@@ -93,6 +99,9 @@ async def main() -> int:
         await pg.wait_for_timeout(1500)
         txt = await pg.inner_text("#app")
         check("first attempt fails", "Second attempt" in txt, txt[:160])
+        check("the retry does not show the right answers",
+              "Right answer" not in txt and "Sample explanation" not in txt, txt[:200])
+        check("it says when they will appear", "appear once this is settled" in txt)
 
         await pg.click("text=Second attempt")
         await pg.wait_for_timeout(300)
@@ -102,6 +111,27 @@ async def main() -> int:
         await pg.wait_for_timeout(1500)
         txt = await pg.inner_text("#app")
         check("second attempt unlocks the day", "The day is open" in txt, txt[:160])
+
+        # --- feedback once the gate has settled, then earlier days coming back
+        print("feedback and review")
+        check("a perfect score has nothing missed", "Missed" not in txt and "Got right (8)" in txt, txt[:200])
+        await pg.click("text=Got right (8)")
+        txt = await pg.inner_text("#app")
+        check("the explanation shows once settled", "Sample explanation" in txt, txt[:200])
+        check("only the question that has a reason shows one", await pg.locator(".why").count() == 1)
+        check("a review is offered", "Review 3 earlier questions" in txt, txt[-200:])
+        await pg.click("text=Review 3 earlier questions")
+        await pg.wait_for_timeout(300)
+        txt = await pg.inner_text("#app")
+        check("it says it is practice", "never affects the unlock" in txt, txt[:200])
+        check("it names the day it came from", "Earlier question 1 of 3" in txt)
+        await answer([1, 2, 4])  # q0 and q1 right, q2 wrong (its answer is the first option)
+        await pg.wait_for_timeout(1200)
+        txt = await pg.inner_text("#app")
+        check("review shows what was missed", "Missed (1)" in txt and "Got right (2)" in txt, txt[:200])
+        check("review states the right answer", "Right answer" in txt)
+        due_after = await pg.evaluate("api('/quiz/review').then(r => r.json()).then(j => j.length)")
+        check("answered cards are no longer due", due_after == 0, str(due_after))
 
         await pg.click("text=Open Today")
         await pg.wait_for_timeout(300)
@@ -123,6 +153,48 @@ async def main() -> int:
         await pg.evaluate("go('files')")
         await pg.wait_for_timeout(300)
         check("empty files screen explains itself", "Nothing recent" in await pg.inner_text("#app"))
+
+        # --- passing with misses: the case feedback exists for
+        await pg.evaluate("api('/dev/seed', {method: 'POST'}).then(() => boot())")
+        await pg.wait_for_timeout(2500)
+        await pg.evaluate("readDone=true;go('recall')")
+        await pg.wait_for_timeout(300)
+        await answer([1, 2, 1, 1, 2, 1, 2, 1])  # q3 and q7 wrong: 6 of 8, which passes
+        await pg.wait_for_timeout(1500)
+        txt = await pg.inner_text("#app")
+        check("six of eight opens the day", "75%" in txt and "The day is open" in txt, txt[:160])
+        check("both misses are listed first", "Missed (2)" in txt and "Got right (6)" in txt, txt[:300])
+        check("a miss says what he chose and what was right",
+              txt.count("You chose") == 2 and txt.count("Right answer") == 2, txt[:400])
+
+        # --- running out of tries still teaches
+        await pg.evaluate("api('/dev/seed', {method: 'POST'}).then(() => boot())")
+        await pg.wait_for_timeout(2500)
+        await pg.evaluate("readDone=true;go('recall')")
+        await pg.wait_for_timeout(300)
+        await answer([4] * 8)
+        await pg.wait_for_timeout(1500)
+        await pg.click("text=Second attempt")
+        await pg.wait_for_timeout(300)
+        await answer([4] * 8)
+        await pg.wait_for_timeout(1500)
+        txt = await pg.inner_text("#app")
+        check("two failed attempts lock", "Two attempts used" in txt, txt[:160])
+        check("and then show every right answer", "Missed (8)" in txt, txt[:200])
+        check("a locked screen offers the logged skip", "Emergency skip" in txt)
+
+        # the floating Note button must not sit over the last control on a long screen
+        await pg.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+        await pg.wait_for_timeout(250)
+        hit = await pg.evaluate("""() => {
+          const fab = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Note');
+          const bs = [...document.querySelectorAll('#app .cta')];
+          if (!fab || !bs.length) return 'missing';
+          const f = fab.getBoundingClientRect(), l = bs[bs.length - 1].getBoundingClientRect();
+          const overlap = !(f.right < l.left || f.left > l.right || f.bottom < l.top || f.top > l.bottom);
+          return overlap ? 'overlap' : 'clear';
+        }""")
+        check("the Note button does not cover the last control", hit == "clear", hit)
 
         # --- early fish loading based on one step before
         print("voice")

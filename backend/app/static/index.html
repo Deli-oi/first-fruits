@@ -59,7 +59,10 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(-
 .bar button:hover{color:var(--ink)}
 .bar button:active{color:var(--ink)}
 .bar .state{color:var(--mute);font-size:15px;font-style:italic}
-.wrap{padding:0 22px calc(32px + env(safe-area-inset-bottom))}
+/* The floating Note button is fixed 16px up and 48px tall, so it covers the bottom 64px of the
+   screen. Content ends 88px up so that scrolled to the end, the last button is clear of it. At
+   32px it sat over the right end of "Emergency skip" on a long recall screen. */
+.wrap{padding:0 22px calc(88px + env(safe-area-inset-bottom))}
 
 h1{font-size:34px;font-weight:600;letter-spacing:.2px;margin:4px 0 2px;text-wrap:balance}
 h2{font-size:17px;font-weight:600;font-style:italic;color:var(--ink);margin:30px 0 8px;
@@ -86,6 +89,14 @@ h3{font-size:23px;margin:26px 0 6px;font-weight:600;text-wrap:balance}
 .rule{height:1px;background:var(--rule);margin:24px 0;border:0}
 /* Terms before the article. Open by default, because the point is to read them first;
    collapsible because once a term is known, scrolling past it every morning is friction. */
+/* An answered question: what he chose, what was right, and why. Misses get the stronger
+   border; the difference is also said in words, never by colour alone. */
+.fb{margin:0 0 14px;padding:14px;background:var(--card);border:1px solid var(--rule);border-radius:10px}
+.fb.miss{border-color:var(--oxblood)}
+.fb .q{font-size:18px;margin:0 0 8px}
+.fbl{font-size:14px;color:var(--mute);margin:8px 0 0}
+.fba{margin:2px 0 0;line-height:1.4}
+.why{margin:10px 0 0;color:var(--mute);font-style:italic;line-height:1.45}
 .terms{margin:12px 0 16px;background:var(--card);border:1px solid var(--rule);border-radius:10px}
 .terms summary{display:flex;align-items:center;min-height:44px;padding:0 14px;cursor:pointer;
   font:600 14px/1.3 inherit;color:var(--dim);list-style:none}
@@ -456,6 +467,8 @@ function rundown(){
   s+=(DATA.mail&&DATA.mail[0])?`Top of your inbox: ${DATA.mail[0].subject}. `:'';
   s+='Your breakfast block is protected from seven thirty five. That is everything.';return s}
 let aud=null,voiceState='',voiceUrl='',skipping=false,submitting=false,connecting=false;
+// Earlier days' questions that are due. null until fetched; then {items,idx,answers,fb,err,loading,sending}.
+let rv=null;
 let fishPrefetched=false,fishPromise=null;
 
 /* EARLY FISH LOADING BASED ON ONE STEP BEFORE
@@ -655,6 +668,56 @@ async function submitLive(){
   catch(e){result={result:'retry',score:0,error:String(e.message||e)}}
   finally{submitting=false}
   render()}
+// Right answers, shown only once the gate has settled: showing them after a failed first
+// attempt would turn the retry into copying them out. Misses come first and open, because
+// those are the ones worth reading; the ones he got right sit in a fold.
+function fbItem(f){
+  const mine=f.chosen==null?'No answer':f.choices[f.chosen];
+  return `<div class="fb ${f.correct?'':'miss'}"><p class="q">${withMath(f.prompt)}</p>
+   ${f.correct?'':`<p class="fbl">You chose</p><p class="fba">${withMath(mine)}</p>`}
+   <p class="fbl">${f.correct?'Correct':'Right answer'}</p><p class="fba">${withMath(f.choices[f.correct_index])}</p>
+   ${f.explanation?`<p class="why">${withMath(f.explanation)}</p>`:''}</div>`}
+function fbList(list){
+  const miss=list.filter(f=>!f.correct),hit=list.filter(f=>f.correct);
+  return (miss.length?`<h3>Missed (${miss.length})</h3>`+miss.map(fbItem).join(''):'')
+    +(hit.length?`<details class="terms"><summary>Got right (${hit.length})</summary><div style="padding:0 14px 6px">${hit.map(fbItem).join('')}</div></details>`:'')}
+async function loadReview(){
+  if(rv||!live)return;
+  rv={items:[],idx:0,answers:{},fb:null,err:'',loading:true,sending:false};   // set before the await
+  try{rv.items=await api('/quiz/review').then(r=>r.json())}
+  catch(e){rv.err=String(e.message||e)}
+  rv.loading=false;render()}
+// Says plainly when there is nothing due, and when the fetch failed, so an empty review
+// never looks the same as a broken one.
+function reviewBlock(){
+  if(!live)return{html:'',primary:false};
+  loadReview();
+  if(!rv||rv.loading)return{html:`<p class="sub" aria-live="polite">Looking for earlier questions…</p>`,primary:false};
+  if(rv.err&&!rv.items.length)return{html:`<p class="err">Could not load earlier questions: ${esc(rv.err)}</p>`,primary:false};
+  if(rv.fb)return{html:'',primary:false};
+  if(!rv.items.length)return{html:`<p class="sub">No earlier questions are due today.</p>`,primary:false};
+  const n=rv.items.length;
+  return{html:`<button type="button" class="cta" onclick="go('review')">Review ${n} earlier question${n>1?'s':''}</button>`,primary:true}}
+async function sendReview(){
+  if(rv.sending)return;rv.sending=true;          // a second render must not review a card twice
+  try{rv.fb=await api('/quiz/review',{method:'POST',body:JSON.stringify({answers:rv.answers})}).then(r=>r.json());rv.err=''}
+  catch(e){rv.err=String(e.message||e)}
+  finally{rv.sending=false}
+  render()}
+function review(){
+  const out=(inner)=>bar(null)+`<div class="wrap note">${inner}</div>`;
+  const next=`<button type="button" class="cta" onclick="go('today')">Open Today</button>`;
+  if(!rv||!rv.items.length)return out(`<h1>Review</h1><p class="sub">No earlier questions are due.</p>${next}`);
+  if(rv.fb)return out(`<h1>Review</h1>${rv.fb.length?fbList(rv.fb):'<p class="sub">These were already recorded.</p>'}${next}`);
+  if(rv.idx>=rv.items.length){
+    if(rv.err)return out(`<h1>Review</h1><p class="err">Could not save these answers: ${esc(rv.err)}</p>
+      <button type="button" class="cta" onclick="rv.err='';render()">Try again</button>`);
+    sendReview();return out(`<p class="sub" aria-live="polite">Checking…</p>`)}
+  const it=rv.items[rv.idx],last=rv.idx===rv.items.length-1;
+  return bar(null)+`<div class="wrap"><p class="kind">Earlier question ${rv.idx+1} of ${rv.items.length}, from ${esc(fmtDate(it.day))}</p><p class="q">${withMath(it.prompt)}</p>
+  ${it.choices.map((o,i)=>`<button type="button" class="opt" aria-pressed="${sel===i}" onclick="sel=${i};render()">${withMath(o)}</button>`).join('')}
+  <button type="button" class="cta" ${sel===null?'disabled':''} onclick="rv.answers[rv.items[rv.idx].id]=sel;rv.idx++;sel=null;render()">${last?'Finish':'Next question'}</button>
+  <p class="sub" style="margin-top:14px">Practice only. This never affects the unlock.</p></div>`}
 function recall(){
   const guard=sampleGuard('issue','Recall');if(guard)return bar()+guard;
   if(!readDone)return bar()+`<div class="wrap note"><h1>Recall</h1><p class="sub">Opens after the morning reading.</p><button type="button" class="cta" onclick="readDone=true;go('recall')">Skip ahead (preview only)</button></div>`;
@@ -662,15 +725,20 @@ function recall(){
   if(liveQuiz&&qi>=DATA.quiz.length){
     if(!result){submitLive();return bar(null)+`<div class="wrap center"><p class="sub" aria-live="polite">Checking…</p></div>`}
     const r=result,pct=Math.round(r.score*100);
-    if(r.result==='unlocked'){unlocked=true;return bar(null)+`<div class="wrap center"><div class="big">${pct}%</div><p class="sub">The day is open.</p><button type="button" class="cta" onclick="go('today')">Open Today</button></div>`}
-    return bar(null)+`<div class="wrap center"><div class="big" style="color:var(--mute)">${pct}%</div><p class="sub">Seventy percent opens the day.</p>
+    if(r.result==='unlocked'){unlocked=true;const rb=reviewBlock();
+      return bar(null)+`<div class="wrap"><div class="center"><div class="big">${pct}%</div><p class="sub">The day is open.</p></div>
+      ${fbList(r.review||[])}${rb.html}
+      <button type="button" class="cta${rb.primary?' ghost':''}" onclick="go('today')">Open Today</button></div>`}
+    return bar(null)+`<div class="wrap"><div class="center"><div class="big" style="color:var(--mute)">${pct}%</div><p class="sub">Seventy percent opens the day.</p></div>
     ${r.error?`<p class="err">${esc(r.error)}</p>`:''}
-    ${r.result==='retry'?`<button type="button" class="cta" onclick="result=null;qi=0;answers=[];go('recall')">Second attempt</button>`:`<p class="sub">Two attempts used.</p><button type="button" class="cta ghost" onclick="emergencySkip()">Emergency skip, which is recorded</button>`}</div>`}
+    ${r.result==='locked'?fbList(r.review||[]):''}
+    ${r.result==='retry'?`<p class="sub center">The right answers appear once this is settled.</p><button type="button" class="cta" onclick="result=null;qi=0;answers=[];go('recall')">Second attempt</button>`:`<p class="sub">Two attempts used.</p><button type="button" class="cta ghost" onclick="emergencySkip()">Emergency skip, which is recorded</button>`}</div>`}
   if(qi>=DATA.quiz.length){
     const n=answers.filter((a,i)=>a===DATA.quiz[i].a).length,pct=Math.round(n/DATA.quiz.length*100),pass=pct>=70;
-    if(pass){unlocked=true;return bar(null)+`<div class="wrap center"><div class="big">${pct}%</div><p class="sub">${n} of ${DATA.quiz.length} correct. The day is open.</p><button type="button" class="cta" onclick="go('today')">Open Today</button></div>`}
-    return bar(null)+`<div class="wrap center"><div class="big" style="color:var(--mute)">${pct}%</div><p class="sub">${n} of ${DATA.quiz.length}. Seventy percent opens the day.</p>
-    ${tries<1?`<button type="button" class="cta" onclick="tries++;qi=0;answers=[];go('recall')">Second attempt</button>`:`<p class="sub">Two attempts used.</p><button type="button" class="cta ghost" onclick="emergencySkip()">Emergency skip, which is recorded</button>`}</div>`}
+    const localFb=DATA.quiz.map((q,i)=>({id:String(i),prompt:q.q,choices:q.o,chosen:answers[i],correct_index:q.a,correct:answers[i]===q.a,explanation:q.why||''}));
+    if(pass){unlocked=true;return bar(null)+`<div class="wrap"><div class="center"><div class="big">${pct}%</div><p class="sub">${n} of ${DATA.quiz.length} correct. The day is open.</p></div>${fbList(localFb)}<button type="button" class="cta" onclick="go('today')">Open Today</button></div>`}
+    return bar(null)+`<div class="wrap"><div class="center"><div class="big" style="color:var(--mute)">${pct}%</div><p class="sub">${n} of ${DATA.quiz.length}. Seventy percent opens the day.</p></div>
+    ${tries<1?`<p class="sub center">The right answers appear once this is settled.</p><button type="button" class="cta" onclick="tries++;qi=0;answers=[];go('recall')">Second attempt</button>`:`${fbList(localFb)}<p class="sub">Two attempts used.</p><button type="button" class="cta ghost" onclick="emergencySkip()">Emergency skip, which is recorded</button>`}</div>`}
   const q=DATA.quiz[qi];
   if(qi===DATA.quiz.length-2)earlyFishLoad();   // see EARLY FISH LOADING BASED ON ONE STEP BEFORE
   return bar(null)+`<div class="wrap"><p class="kind">Question ${qi+1} of ${DATA.quiz.length}, attempt ${tries+1} of 2</p><p class="q">${withMath(q.q)}</p>
@@ -854,7 +922,7 @@ async function doSave(){
   try{localStorage.setItem('wk',JSON.stringify({url:u,token:t}))}catch(e){
     checks=[{k:'bad',n:'This browser refused to save the settings',d:'Private browsing blocks storage. Try a normal window.'}];render();return}
   busy='Connecting…';render();
-  readDone=false;unlocked=false;qi=0;answers=[];tries=0;result=null;
+  readDone=false;unlocked=false;qi=0;answers=[];tries=0;result=null;rv=null;
   await loadLive();
   busy='';render();
 }
@@ -898,12 +966,12 @@ function sampleGuard(key,label){
     <button type="button" class="cta ghost" onclick="go('settings')">Open settings</button></div>`;
 }
 function render(){
-  const v={home,wake,issue,recall,today,evening,mail,files,jarvis,settings,archive,log:logView}[view];
+  const v={home,wake,issue,recall,review,today,evening,mail,files,jarvis,settings,archive,log:logView}[view];
   const jot=view==='log'?'':'<button type="button" class="jot" onclick="go(\'log\')">Note</button>';
   $('#app').innerHTML=banner()+v()+jot;
   paintVoice();
 }
-async function boot(){readDone=false;unlocked=false;qi=0;answers=[];tries=0;result=null;
+async function boot(){readDone=false;unlocked=false;qi=0;answers=[];tries=0;result=null;rv=null;
   fishPrefetched=false;fishPromise=null;voiceUrl='';stopSpeech();await loadLive();render()}
 boot();
 /* Registered last and failure is ignored: the app works without it, and a broken worker

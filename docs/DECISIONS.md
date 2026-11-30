@@ -281,6 +281,68 @@ thing on the page. `scripts/e2e_ui.py` presses it alongside the others.
 The terms do not count toward the 1,800-word length check. They are not article substance, and
 counting them would let a thin article pass on the strength of its glossary.
 
+## The quiz shows the right answer, and earlier days come back
+
+Both changes come from the reevaluation in `reports/Wake Up project reevaluation.md`. Effect
+sizes below are that report's reading of the cited meta-analyses (Rowland 2014, Yang 2021,
+Cepeda 2008), not something measured here; with one reader there is nothing to measure.
+
+**Feedback is withheld until the gate settles.** After a failed first attempt the app says only
+the score and that the right answers will appear once it is settled. The server enforces it:
+`/quiz/submit` returns `review` only on "unlocked" or "locked", never on "retry". Showing the
+answers after attempt one would make attempt two a copy of attempt one. The research found
+feedback timing makes no difference to learning (ManyClasses-1, 38 classes), so waiting costs
+nothing. The phone also still cannot read an answer before submitting: `/quiz/today` and
+`/quiz/review` carry no answers, the same rule `PublicQuestion` was written for.
+
+**Explanations are optional on the model and required by the morning brief.** `Question.explanation`
+defaults to empty so every issue already in Atlas still loads. The app shows the right answer
+either way and shows a reason only when one was written; it never invents one. The brief's
+skip-guard now requires every question to have an explanation, for the same reason it requires
+terms: without it, an issue written before the field existed would count as good and the change
+would never appear.
+
+**The FSRS scheduler was configured for a different app.** py-fsrs defaults to learning steps of
+1 and 10 minutes. Measured against the installed version, a correct first answer came due in
+about 14 minutes and a wrong one in about 1, and because this app reviews a card at most once a
+day, a card could never leave that state. Nothing ever read the due date either. The scheduler now
+has no learning or relearning steps and fuzzing off: a right answer comes due after 2, 11, 46 and
+163 days, a wrong one after 1. A card created under the old settings loads and moves to the
+day-scale ladder on its next review (tested).
+
+**Only the first attempt schedules the cards.** By the second attempt he has been told his score
+and has seen the same questions, so those answers measure the retry, not memory. Counting them
+would also review every card twice in one sitting.
+
+**A card due today is due today.** The test is "before the start of tomorrow in his time zone",
+not "before now". A card first reviewed at 07:05 and due in two days is due at 07:05 two days
+later, and the quiz opens at 07:03, so comparing to now would miss it by two minutes every time.
+
+**Review is practice and never touches the gate.** Up to three earlier questions, most overdue
+first, shown after the day opens. Failing one cannot lock the day or spend an attempt, because the
+commitment-device research is consistent that a punished miss tends to end in abandonment of the
+whole system. The cap of three means a backlog after missed days drains gently instead of arriving
+as a wall. A card whose issue or question no longer exists is skipped, not fatal. A double submit
+reviews a card once: the first moves its due date into the future and the second finds nothing due.
+
+**Review is the primary button, Open Today the secondary, when something is due.** That is a
+judgment call and easy to flip: `reviewBlock()` returns `primary`, and the Open Today button takes
+`ghost` when it is true. If the review starts to feel like a toll, swap them.
+
+**Empty and failed are different on screen.** "No earlier questions are due today" and "Could not
+load earlier questions: ..." are separate lines, so a broken fetch never looks like a quiet day.
+
+**The floating Note button used to sit over the last control on a long screen.** The first long
+screens in the app (a locked recall with eight misses) put it over the right end of "Emergency
+skip". Page content now ends 88px up instead of 32px, and the suite measures the overlap.
+
+## The live prompt and automation/daily-issue.md are two copies
+
+The scheduled task holds its own copy of the brief. It is this file with the line breaks inside
+paragraphs removed, and nothing checks that they match. They had drifted: the file's skip-guard
+and final report lagged the live task's, and the live task had a sentence about maths that the file
+lacked. When you change one, change both, and read the task's prompt back after updating it.
+
 # Wanted next
 
 Not built. Recorded so the shape is not lost.
