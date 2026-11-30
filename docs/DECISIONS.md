@@ -357,3 +357,21 @@ This needs three things that do not exist yet: a way to tell from a note which w
 it, a record of which workers are reachable and what each one is allowed to do, and a result that
 comes back into the day's record so the evening summary can say what was actually done. Until
 then, every such note becomes a task on tomorrow's list.
+
+## The app is called First Fruits; some old names stay on purpose
+
+Everything a person sees says First Fruits: the page title, the Home Screen name, the install
+manifest, the iOS title bar, the API title, and both scheduled tasks (name and prompt). Three
+kinds of old name were left alone, because renaming them breaks something and gains nothing
+visible:
+
+- **Identifiers the running system looks up.** The Atlas cluster `Smart-Alarm`, the database
+  `smart_alarm`, the Railway project `wake-up`, the repo `Deli-oi/smart-alarm`, the iOS target
+  and bundle id `SmartAlarm` / `com.deli-oi.smartalarm`, and the Python package name. The two
+  scheduled prompts name the cluster and database literally, so renaming either one means
+  changing the prompts and the environment variables in the same minute.
+- **Research notes** in `docs/RESEARCH.md`, which describe what was true when they were written.
+- **The word "wake-up" as a plain description** (a wake-up alarm), which is not a name.
+
+`preview/build.py` used to copy the manifest and service worker into the backend's static folder
+before it generated them, so the hosted copy was always one build behind. They are copied last now.

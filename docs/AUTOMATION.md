@@ -5,8 +5,8 @@ and you pay no per-token cost (they use your normal Claude usage).
 
 | Task | When (America/New_York) | What it does |
 |---|---|---|
-| Wake-Up daily issue | 5:37 am | Readings from the USCCB feed, three articles, 8 questions, today's calendar and inbox, carried-over tasks. Writes to Atlas. |
-| Wake-Up evening check | 10:27 pm | Checks today's open tasks against sent mail, Drive edits, GitHub commits and Claude chats; marks proven ones done; writes the leftover summary. |
+| First Fruits daily issue | 5:37 am | Readings from the USCCB feed, three articles, 8 questions, today's calendar and inbox, carried-over tasks. Writes to Atlas. |
+| First Fruits evening check | 10:27 pm | Checks today's open tasks against sent mail, Drive edits, GitHub commits and Claude chats; marks proven ones done; writes the leftover summary. |
 
 The full prompts are in `automation/`. They write straight into Atlas with the MongoDB connector, using the
 exact shapes in `backend/app/models.py`. The backend reads the same collections (`issues`, `day_plans`, `tasks`, `summaries`).

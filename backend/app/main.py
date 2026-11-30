@@ -83,7 +83,7 @@ async def lifespan(app: FastAPI):
         await close_client()
 
 
-app = FastAPI(title="Smart Alarm", lifespan=lifespan)
+app = FastAPI(title="First Fruits", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[o.strip() for o in get_settings().cors_origins.split(",")],

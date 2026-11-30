@@ -41,8 +41,6 @@ _os.makedirs("../backend/app/static/assets",exist_ok=True)
 out("../backend/app/static/index.html",hosted)
 for f in ("icon-180.png","icon-192.png","icon-512.png","katex.min.js","katex.LICENSE"):
     shutil.copyfile(f"assets/{f}",f"../backend/app/static/assets/{f}")
-shutil.copyfile("../site/manifest.webmanifest","../backend/app/static/manifest.webmanifest")
-shutil.copyfile("../site/sw.js","../backend/app/static/sw.js")
 
 # --- everything the Home Screen install needs, written alongside the page
 import os,shutil
@@ -80,3 +78,8 @@ self.addEventListener('fetch',e=>{
   );
 });
 """)
+
+# Copied last: both files are written above, and copying earlier left the backend serving the
+# previous build's manifest and service worker.
+shutil.copyfile("../site/manifest.webmanifest","../backend/app/static/manifest.webmanifest")
+shutil.copyfile("../site/sw.js","../backend/app/static/sw.js")

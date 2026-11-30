@@ -81,7 +81,7 @@ def format_for_prompt(sections: list[dict]) -> str:
 
 async def fetch_sections(day: date, url: str = FEED) -> list[dict]:
     async with httpx.AsyncClient(timeout=20, follow_redirects=True) as c:
-        r = await c.get(url, headers={"User-Agent": "smart-alarm/0.1 (personal use)"})
+        r = await c.get(url, headers={"User-Agent": "first-fruits/0.1 (personal use)"})
         r.raise_for_status()
     return pick_readings(r.text, day)
 

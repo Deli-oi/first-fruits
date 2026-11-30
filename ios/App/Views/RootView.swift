@@ -68,7 +68,7 @@ struct HomeView: View {
                         .disabled(model.serverURL.isEmpty || model.token.isEmpty)
                 }
             }
-            .navigationTitle("Smart Alarm")
+            .navigationTitle("First Fruits")
         }
     }
 }
