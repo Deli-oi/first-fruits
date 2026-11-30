@@ -66,6 +66,22 @@ Done 30 Nov 2026. Full report: `reports/Fruit connector design research.md`. Not
 - A manifest in MCP shape plus a small backend loop works for Claude now and a Gemini API key later,
   without relying on the Gemini SDK's experimental MCP helper.
 
-**Unverified, to settle before building:** how scheduled Claude tasks treat "needs approval" tools when
-nobody is there (a quick test with one read-only connector would settle it); whether Claude uses MCP
-`instructions` and annotations; Gemini function-name and tool-count limits; the `mcp` 2.x migration.
+**Follow-up research (30 Nov 2026):** `reports/Fruit design unverified items.md`. Core finding: the
+design must not depend on Claude's approvals, annotations or server `instructions`.
+- Morning runs load only `mode: read` fruits, read tools on "Always allow", write tools "Blocked". The
+  prompt starts with a preflight that stops with "CONNECTOR UNAVAILABLE" if a tool is missing. A direct
+  REST fallback from the backend avoids Claude's approval layer. Scheduled-task connector failures were
+  still being reported in August 2026; October and November state unknown.
+- The `ask` stays a field in our own manifest, passed by the runner to whichever model thinks.
+- Gemini: no declaration cap found (advice: 10 to 20 active), names up to 128 chars (use snake_case), pin
+  an explicit model id (2.5 names reroute on 2026-12-01), replay the model's full `Content` for thought
+  signatures.
+- MCP SDK: `mcp>=2,<3`, `MCPServer` replaces `FastMCP`, assume Python 3.11+.
+
+**Live tests still needed (before relying on any of the above), in order of value:**
+1. One cloud scheduled task against one read-only connector on "Always allow", then with one tool on
+   "Needs approval". Use Run now and read the transcript.
+2. A schema with `$ref` or `oneOf` sent to Gemini through both schema fields, plus a two-step tool loop on
+   a Gemini 3 model.
+3. `pip install mcp==2.3.0` on Python 3.10 to settle the version floor.
+4. A one-tool MCP server mounted in FastAPI with static-token auth, added as a Claude custom connector.
