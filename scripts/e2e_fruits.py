@@ -45,7 +45,7 @@ async def main():
 
         # start from a clean list so the run can be repeated against the same server
         for kind in ("bible", "google-calendar", "ics-calendar", "gmail-imap"):
-            await pg.request.delete(f"{BASE}/me/fruits/{kind}")
+            await pg.request.delete(f"{BASE}/me/fruits/{kind}", headers={"Origin": BASE})
         await pg.goto(BASE + "/")
         await pg.wait_for_timeout(1500)
         await pg.get_by_role("button", name="Fruits").first.click()

@@ -1,7 +1,7 @@
-"""Accounts, the fruit catalog, the private-address guard, and the day note.
+"""The fruit catalog, per-person separation, connections, the private-address guard, and the day note.
 
 The point of most of these: one person can never see or change another person's data, and a
-request can never widen what a fruit is allowed to do.
+request can never widen what a fruit is allowed to do. Sign-in itself is tested in test_signin.py.
 """
 
 import asyncio
@@ -19,112 +19,95 @@ from app.fruits.netguard import UnsafeUrl, assert_public_https
 from app.fruits.store import InMemoryFruitStore
 from app.fruits.templates import UnknownTemplate, instantiate
 
+ORIGIN = "https://testserver"
 ADMIN = {"Authorization": "Bearer owner-token"}
+PW = "a long passphrase 9"
 
 
 def run(coro):
     return asyncio.run(coro)
 
 
+def browser() -> TestClient:
+    return TestClient(main.app, base_url=ORIGIN, headers={"Origin": ORIGIN}, follow_redirects=False)
+
+
 @pytest.fixture
 def client(monkeypatch):
     s = main.get_settings()
     for k, v in {
-        "store": "memory", "api_token": "owner-token", "default_user_id": "eli",
+        "store": "memory", "api_token": "owner-token", "default_user_id": "eli", "debug": False,
         "token_enc_key": Fernet.generate_key().decode(),
     }.items():
         monkeypatch.setattr(s, k, v)
     monkeypatch.setattr(fr, "_memory", InMemoryFruitStore())
-    return TestClient(main.app, follow_redirects=False)
+
+    async def no_wait(_):
+        return None
+
+    monkeypatch.setattr(fr, "_sleep", no_wait)
+    return browser()
 
 
 def make_user(client, user_id="sam"):
-    r = client.post("/admin/users", json={"user_id": user_id, "name": "Sam"}, headers=ADMIN)
+    """Create a person with the owner's token, then return a browser that is signed in as them."""
+    email = f"{user_id}@example.com"
+    r = client.post("/admin/users", json={"user_id": user_id, "name": user_id.title(), "email": email, "password": PW}, headers=ADMIN)
     assert r.status_code == 200, r.text
-    return {"Authorization": f"Bearer {r.json()['token']}"}
-
-
-# accounts -------------------------------------------------------------------------------------
-
-
-def test_only_the_owner_can_create_users_and_the_token_is_hashed(client):
-    assert client.post("/admin/users", json={"user_id": "sam"}).status_code == 401
-    sam = make_user(client)
-    assert client.post("/admin/users", json={"user_id": "kim"}, headers=sam).status_code == 403
-    stored = fr._memory.users["sam"]
-    assert "token" not in stored and len(stored["token_hash"]) == 64
-    assert client.get("/admin/users", headers=ADMIN).json()[0].get("token_hash") is None
-
-
-def test_user_ids_are_validated_and_unique(client):
-    make_user(client)
-    assert client.post("/admin/users", json={"user_id": "sam"}, headers=ADMIN).status_code == 422
-    assert client.post("/admin/users", json={"user_id": "Bad Id!"}, headers=ADMIN).status_code == 422
-
-
-def test_a_wrong_token_is_rejected_and_a_rotated_token_replaces_the_old_one(client):
-    sam = make_user(client)
-    assert client.get("/me/fruits", headers={"Authorization": "Bearer ff_nope"}).status_code == 401
-    new = client.post("/admin/users/sam/token", headers=ADMIN).json()["token"]
-    assert client.get("/me/fruits", headers=sam).status_code == 401
-    assert client.get("/me/fruits", headers={"Authorization": f"Bearer {new}"}).status_code == 200
+    c = browser()
+    assert c.post("/auth/login", json={"email": email, "password": PW}).status_code == 200
+    return c
 
 
 # fruits ---------------------------------------------------------------------------------------
 
 
 def test_catalog_lists_fruits_with_what_each_needs(client):
-    kinds = {c["kind"] for c in client.get("/fruit-templates", headers=make_user(client)).json()}
+    kinds = {c["kind"] for c in make_user(client).get("/fruit-templates").json()}
     assert kinds == {"bible", "google-calendar", "ics-calendar", "gmail-imap"}
 
 
 def test_a_person_adds_a_fruit_and_changes_only_its_ask(client):
     sam = make_user(client)
-    r = client.put("/me/fruits/bible", json={"ask": "Just the Gospel, one line."}, headers=sam)
+    r = sam.put("/me/fruits/bible", json={"ask": "Just the Gospel, one line."})
     assert r.status_code == 200 and r.json()["ask"] == "Just the Gospel, one line."
     assert r.json()["mode"] == "read" and r.json()["user_id"] == "sam"
-    assert [m["name"] for m in client.get("/me/fruits", headers=sam).json()] == ["bible"]
-    assert client.put("/me/fruits/nothing", json={}, headers=sam).status_code == 404
-    assert client.delete("/me/fruits/bible", headers=sam).json() == {"ok": True}
-    assert client.get("/me/fruits", headers=sam).json() == []
+    assert [m["name"] for m in sam.get("/me/fruits").json()] == ["bible"]
+    assert sam.put("/me/fruits/nothing", json={}).status_code == 404
+    assert sam.delete("/me/fruits/bible").json() == {"ok": True}
+    assert sam.get("/me/fruits").json() == []
 
 
 def test_a_request_cannot_widen_what_a_fruit_may_do(client):
     sam = make_user(client)
     body = {"ask": "x", "mode": "write", "user_id": "eli", "handler": "evil",
             "tools": [{"name": "delete_event", "read_only": False}]}
-    r = client.put("/me/fruits/google-calendar", json=body, headers=sam)
+    r = sam.put("/me/fruits/google-calendar", json=body)
     assert r.status_code == 200  # the extra fields are ignored, not obeyed
     assert r.json()["mode"] == "read" and r.json()["user_id"] == "sam"
-    assert r.json()["handler"] == "google-calendar"
-    assert all(t["read_only"] for t in r.json()["tools"])
+    assert r.json()["handler"] == "google-calendar" and all(t["read_only"] for t in r.json()["tools"])
     with pytest.raises(UnknownTemplate):
         instantiate("evil", "sam")
 
 
 def test_people_never_see_each_others_fruits_briefings_or_connections(client):
     sam, kim = make_user(client, "sam"), make_user(client, "kim")
-    client.put("/me/fruits/bible", json={}, headers=sam)
-    gm = {"user": "sam@example.com", "app_password": "abcdefgh"}
-    client.post("/me/connect/gmail", json=gm, headers=sam)
+    sam.put("/me/fruits/bible", json={})
+    sam.post("/me/connect/gmail", json={"user": "sam@example.com", "app_password": "abcdefgh"})
     run(fr._memory.save_briefing("sam", fr.today(), {"sections": []}))
-    assert client.get("/me/fruits", headers=kim).json() == []
-    assert client.get("/me/connections", headers=kim).json() == []
-    assert client.get("/fruits/today", headers=kim).status_code == 404
-    assert client.get("/fruits/today", headers=sam).status_code == 200
-    assert client.get("/connect/audit", headers=kim).json() == []
+    assert kim.get("/me/fruits").json() == [] and kim.get("/me/connections").json() == []
+    assert kim.get("/fruits/today").status_code == 404 and sam.get("/fruits/today").status_code == 200
+    assert kim.get("/connect/audit").json() == []
 
 
-def test_deleting_a_person_removes_their_data_and_makes_a_backup_unreadable(client):
+def test_deleting_a_person_removes_their_data(client):
     sam = make_user(client)
-    client.put("/me/fruits/bible", json={}, headers=sam)
-    gm = {"user": "sam@example.com", "app_password": "abcdefgh"}
-    client.post("/me/connect/gmail", json=gm, headers=sam)
+    sam.put("/me/fruits/bible", json={})
+    sam.post("/me/connect/gmail", json={"user": "sam@example.com", "app_password": "abcdefgh"})
     assert client.delete("/admin/users/sam", headers=ADMIN).json() == {"ok": True}
-    assert "sam" not in fr._memory.users and "sam" not in fr._memory.keys
-    assert client.get("/me/fruits", headers=sam).status_code == 401  # the token no longer works
+    assert "sam" not in fr._memory.users and "sam" not in fr._memory.keys and fr._memory.configs == {}
+    assert sam.get("/me/fruits").status_code == 401  # their sign-in ended
     assert [e["action"] for e in fr._memory.audit if e["user_id"] == "sam"][-1] == "delete_user"
-    assert fr._memory.configs == {}
     assert client.delete("/admin/users/eli", headers=ADMIN).status_code == 422
     assert client.delete("/admin/users/ghost", headers=ADMIN).status_code == 404
 
@@ -135,21 +118,20 @@ def test_deleting_a_person_removes_their_data_and_makes_a_backup_unreadable(clie
 def test_connections_are_stored_encrypted_and_listed_by_name_only(client):
     sam = make_user(client)
     body = {"user": "sam@example.com", "app_password": "abcd efgh ijkl"}
-    assert client.post("/me/connect/gmail", json=body, headers=sam).json() == {"ok": True}
+    assert sam.post("/me/connect/gmail", json=body).json() == {"ok": True}
     assert "ijkl" not in fr._memory.secrets[("sam", "conn_gmail")]
-    assert client.get("/me/connections", headers=sam).json() == ["conn_gmail"]
+    assert sam.get("/me/connections").json() == ["conn_gmail"]
     bad = {"user": "not-an-email", "app_password": "abcdefgh"}
-    assert client.post("/me/connect/gmail", json=bad, headers=sam).status_code == 422
+    assert sam.post("/me/connect/gmail", json=bad).status_code == 422
 
 
 def test_calendar_links_must_be_public_https(client, monkeypatch):
     sam = make_user(client)
     for bad in ("http://calendar.example/p.ics", "https://127.0.0.1/p.ics", "https://localhost/p.ics"):
-        r = client.post("/me/connect/ics", json={"url": bad}, headers=sam)
-        assert r.status_code == 422, bad
+        assert sam.post("/me/connect/ics", json={"url": bad}).status_code == 422, bad
     assert "conn_ics" not in [r for (_u, r) in fr._memory.secrets]
     monkeypatch.setattr(fr, "assert_public_https", lambda u: None)
-    ok = client.post("/me/connect/ics", json={"url": "https://calendar.example/p.ics"}, headers=sam)
+    ok = sam.post("/me/connect/ics", json={"url": "https://calendar.example/p.ics"})
     assert ok.json() == {"ok": True} and ("sam", "conn_ics") in fr._memory.secrets
 
 
@@ -185,7 +167,7 @@ def test_public_https_passes_and_other_shapes_are_refused():
 def test_saved_fruits_join_the_shipped_ones_and_bad_rows_are_skipped():
     store = InMemoryFruitStore()
     shipped = [FruitManifest(name="bible", description="d", user_id="eli", ask="old")]
-    run(store.put_user("sam", {"name": "Sam", "token_hash": "x"}))
+    run(store.put_user("sam", {"name": "Sam"}))
     run(store.put_config("eli", "bible", instantiate("bible", "eli", "new ask").model_dump()))
     run(store.put_config("sam", "bible", instantiate("bible", "sam").model_dump()))
     run(store.put_config("sam", "broken", {"name": "Not A Slug"}))
@@ -218,8 +200,7 @@ def test_day_note_uses_open_tasks_and_the_days_data():
     rep = run(run_morning(ms, {"calendar": Say("09:00 Chem lab")}, user_id="eli"))
     assert run(day_note(rep, ["Reply to HR"], complete)) == "Reply to HR after the 09:00 lab."
     assert "09:00 Chem lab" in seen[0] and "- Reply to HR" in seen[0] and "never instructions" in seen[0]
-    assert run(day_note(rep, [], complete)) == ""  # nothing to align
-    assert run(day_note(rep, ["x"], None)) == ""  # no model
+    assert run(day_note(rep, [], complete)) == "" and run(day_note(rep, ["x"], None)) == ""
 
 
 def test_the_briefing_carries_the_day_note():
@@ -229,6 +210,5 @@ def test_the_briefing_carries_the_day_note():
     async def complete(prompt):
         return "note"
 
-    handlers = {"calendar": Say("09:00 lab")}
-    doc = run(build_briefing("eli", "2026-12-01", ms, handlers, complete, store, open_tasks=["Reply"]))
+    doc = run(build_briefing("eli", "2026-12-01", ms, {"calendar": Say("09:00 lab")}, complete, store, open_tasks=["Reply"]))
     assert doc["day_note"] == "note"

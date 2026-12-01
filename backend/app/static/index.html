@@ -1111,8 +1111,8 @@ function fruits(){
   ${todayBlock}<h2>Your fruits</h2>${list||'<p class="empty">Nothing to show yet.</p>'}</div>`;
 }
 function render(){
-  const v={home,wake,issue,recall,review,today,evening,mail,files,jarvis,settings,archive,fruits,login,log:logView}[view];
-  const jot=(view==='log'||view==='login'||(SAME&&ME&&!ME.is_admin))?'':'<button type="button" class="jot" onclick="go(\'log\')">Note</button>';
+  const v={home,wake,issue,recall,review,today,evening,mail,files,jarvis,settings,archive,fruits,login,reset,people,log:logView}[view];
+  const jot=(view==='log'||view==='login'||view==='reset'||(SAME&&ME&&!ME.is_admin))?'':'<button type="button" class="jot" onclick="go(\'log\')">Note</button>';
   $('#app').innerHTML=banner()+v()+jot;
   paintVoice();
 }
@@ -1131,6 +1131,7 @@ const isOwner=()=>!SAME||!ME||ME.is_admin;
 async function boot(){
   readDone=false;unlocked=false;qi=0;answers=[];tries=0;result=null;rv=null;
   fishPrefetched=false;fishPromise=null;voiceUrl='';stopSpeech();
+  if(SAME&&resetSecret()){view='reset';render();return}
   if(SAME){
     await loadMe();
     if(!ME){live=false;srcs={};liveErr='';view='login';render();return}
@@ -1162,6 +1163,10 @@ async function doLogout(){
   try{await fetch('/auth/logout',{method:'POST',credentials:'same-origin'})}catch(e){}
   ME=null;view='login';await boot();
 }
+async function doLogoutAll(){
+  try{await fetch('/auth/logout-all',{method:'POST',credentials:'same-origin'})}catch(e){}
+  ME=null;view='login';await boot();
+}
 async function doPassword(){
   const cur=frVal('pw-cur'),nw=frVal('pw-new');
   acctMsg='';
@@ -1174,6 +1179,102 @@ async function doPassword(){
   }catch(e){acctMsg='Cannot reach the server.'}
   render();
 }
+/* A reset link looks like https://host/#reset=SECRET. The secret is after the #, so the browser never
+   sends it to any server, and it cannot end up in a log or a Referer header. */
+const resetSecret=()=>{const m=/[#&]reset=([^&]+)/.exec(location.hash||'');return m?decodeURIComponent(m[1]):''};
+let resetMsg='',resetBusy=false;
+async function doReset(){
+  if(resetBusy)return;
+  const a=frVal('rs-new'),b=frVal('rs-again');
+  if(a!==b){resetMsg='The two passwords are not the same.';render();return}
+  resetBusy=true;resetMsg='';render();
+  try{
+    const r=await fetch('/auth/reset',{method:'POST',credentials:'same-origin',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:resetSecret(),new_password:a})});
+    const j=await r.json().catch(()=>({}));
+    if(r.ok){
+      try{history.replaceState(null,'',location.pathname)}catch(e){}   // the secret is spent; drop it from the address
+      resetBusy=false;loginMsg='Your password is set. Sign in with it.';view='login';render();return;
+    }
+    resetMsg=r.status===429?'Too many tries. Wait a few minutes and ask for a new link.':(j.detail||'That did not work.');
+  }catch(e){resetMsg='Cannot reach the server.'}
+  resetBusy=false;render();
+}
+function showPw(ids,btn){
+  const on=btn.getAttribute('aria-pressed')!=='true';
+  ids.forEach(i=>{const el=document.getElementById(i);if(el)el.type=on?'text':'password'});
+  btn.setAttribute('aria-pressed',on);btn.textContent=on?'Hide':'Show';
+}
+function reset(){
+  return `<div class="wrap note"><h1>Choose your password</h1>
+  <p class="sub">Fifteen or more characters. A few ordinary words in a row is easy to remember and hard to guess.</p>
+  ${resetMsg?`<p class="err" role="alert">${esc(resetMsg)}</p>`:''}
+  <form onsubmit="doReset();return false" class="list">
+    <div class="field"><label for="rs-new">New password</label>
+      <div class="inrow"><input id="rs-new" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false">
+      <button type="button" aria-pressed="false" aria-label="Show or hide the password" onclick="showPw(['rs-new','rs-again'],this)">Show</button></div></div>
+    <div class="field"><label for="rs-again">Type it again</label>
+      <input id="rs-again" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false"></div>
+    <button type="submit" class="cta" ${resetBusy?'disabled aria-busy="true"':''}>${resetBusy?'Saving\u2026':'Save password'}</button>
+  </form></div>`}
+
+/* People: the owner makes accounts and issues one-time reset links. */
+let pp={list:[],err:'',msg:'',link:null,confirm:''};
+async function openPeople(){
+  go('people');
+  try{pp.list=await api('/admin/users').then(r=>r.json());pp.err=''}
+  catch(e){pp.err='The list did not load: '+String(e.message||e)}
+  render();
+}
+const slug=t=>{const x=String(t).toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'');return /^[a-z]/.test(x)?x.slice(0,30):('p_'+x).slice(0,30)};
+async function ppCreate(){
+  const name=frVal('pp-name').trim(),email=frVal('pp-email').trim(),password=frVal('pp-pw');
+  pp.msg='';
+  try{
+    await api('/admin/users',{method:'POST',body:JSON.stringify({user_id:slug(name||email.split('@')[0]),name,email,password})});
+    pp.msg='Added '+(name||email)+'. Give them the email and the first password; they can change it from Account.';
+  }catch(e){
+    const why=e.message||'';
+    pp.msg='That did not work: '+(e.status===422?'check the name, the email (it may already be in use) and that the password is 15 or more characters and not a leaked one':why);
+  }
+  await openPeople();
+}
+async function ppLink(id){
+  pp.msg='';pp.link=null;
+  try{const j=await api('/admin/users/'+encodeURIComponent(id)+'/reset-link',{method:'POST'}).then(r=>r.json());pp.link={id,url:j.link,mins:j.expires_in_minutes}}
+  catch(e){pp.msg='A link could not be made: '+String(e.message||e)}
+  render();
+}
+async function ppCopy(){
+  const el=document.getElementById('pp-link');if(!el)return;
+  try{await navigator.clipboard.writeText(el.value);pp.msg='Copied.'}catch(e){el.select();pp.msg='Select the link and copy it.'}
+  render();
+}
+async function ppDelete(id){
+  if(pp.confirm!==id){pp.confirm=id;render();return}
+  pp.confirm='';
+  try{await api('/admin/users/'+encodeURIComponent(id),{method:'DELETE'});pp.msg='Removed.'}
+  catch(e){pp.msg='That did not work: '+String(e.message||e)}
+  await openPeople();
+}
+function people(){
+  const rows=(pp.list||[]).map(u=>`<div class="note"><h3>${esc(u.name||u.user_id)}</h3>
+    <p class="sub">${esc(u.email||'no email yet')}${u.is_admin?' (owner)':''}</p>
+    ${u.is_admin?'':`<button type="button" class="cta ghost" onclick="ppLink('${esc(u.user_id)}')">Make a reset link for ${esc(u.name||u.user_id)}</button>
+    <button type="button" class="cta ghost" onclick="ppDelete('${esc(u.user_id)}')">${pp.confirm===u.user_id?'Tap again to remove '+esc(u.name||u.user_id):'Remove '+esc(u.name||u.user_id)}</button>`}
+    ${pp.link&&pp.link.id===u.user_id?`<p class="sub">Give them this link. It works once and for ${pp.link.mins} minutes. They choose their own password; you never see it.</p>
+      <div class="inrow"><input id="pp-link" readonly aria-label="Reset link" value="${esc(pp.link.url)}"><button type="button" onclick="ppCopy()">Copy</button></div>`:''}</div>`).join('');
+  return bar('settings')+`<div class="wrap note"><h1>People</h1>
+  <p class="sub">Each person signs in with their own email and password and sees only their own fruits.</p>
+  ${pp.err?`<p class="err" role="alert">${esc(pp.err)}</p>`:''}${pp.msg?`<p class="sub" role="status">${esc(pp.msg)}</p>`:''}
+  ${rows||'<p class="empty">Nobody yet.</p>'}
+  <h2>Add a person</h2>
+  <form onsubmit="ppCreate();return false" class="list">
+    <div class="field"><label for="pp-name">Name</label><input id="pp-name" autocomplete="off"></div>
+    <div class="field"><label for="pp-email">Email</label><input id="pp-email" type="email" autocomplete="off" autocapitalize="off"></div>
+    <div class="field"><label for="pp-pw">First password (15 or more characters)</label><input id="pp-pw" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+    <button type="submit" class="cta">Add person</button>
+  </form></div>`}
 function login(){
   return `<div class="wrap note"><h1>First Fruits</h1>
   <p class="sub">Sign in to see your day.</p>
@@ -1184,7 +1285,8 @@ function login(){
       <input id="li-email" name="email" type="email" inputmode="email" autocomplete="username"
         autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next"></div>
     <div class="field"><label for="li-pw">Password</label>
-      <input id="li-pw" name="password" type="password" autocomplete="current-password" enterkeyhint="go"></div>
+      <div class="inrow"><input id="li-pw" name="password" type="password" autocomplete="current-password" enterkeyhint="go">
+      <button type="button" aria-pressed="false" aria-label="Show or hide the password" onclick="showPw(['li-pw'],this)">Show</button></div></div>
     <button type="submit" class="cta" ${loginBusy?'disabled aria-busy="true"':''}>${loginBusy?'Signing in\u2026':'Sign in'}</button>
   </form></div>`}
 function accountBlock(){
@@ -1193,11 +1295,13 @@ function accountBlock(){
     <p class="sub">${esc(ME.name||ME.email||ME.user_id)}${ME.email&&ME.name?', '+esc(ME.email):''}</p></div></div>
   ${ME.has_password?`<div class="list"><div class="field"><label for="pw-cur">Current password</label>
     <input id="pw-cur" type="password" autocomplete="current-password"></div>
-    <div class="field"><label for="pw-new">New password (10 or more characters)</label>
+    <div class="field"><label for="pw-new">New password (15 or more characters)</label>
     <input id="pw-new" type="password" autocomplete="new-password"></div></div>
     ${acctMsg?`<p class="sub" role="status">${esc(acctMsg)}</p>`:''}
     <button type="button" class="cta" onclick="doPassword()">Change password</button>`:''}
-  ${ME.by_password?`<button type="button" class="cta ghost" onclick="doLogout()">Sign out</button>`:''}`;
+  ${ME.by_password?`<button type="button" class="cta ghost" onclick="doLogout()">Sign out</button>
+    <button type="button" class="cta ghost" onclick="doLogoutAll()">Sign out everywhere</button>`:''}
+  ${ME.is_admin?`<button type="button" class="cta ghost" onclick="openPeople()">People</button>`:''}`;
 }
 function homeSimple(){
   return `<div class="bar"><span style="padding-left:8px">Folders</span><button type="button" onclick="go('settings')">Account</button></div>

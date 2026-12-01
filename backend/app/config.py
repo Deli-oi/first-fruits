@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     owner_email: str = ""  # the owner's sign-in, set in Railway like every other variable
     owner_password: str = ""
     owner_name: str = ""
+    public_origin: str = ""  # e.g. https://backend-production-xxxx.up.railway.app, if the Host header is not enough
+    enable_go_link: bool = True  # the owner's /go/<API_TOKEN> link; turn off once you sign in with a password
     session_days: int = 30  # how long a sign-in lasts without signing in again
     default_user_id: str = "eli"  # the user the single API token belongs to, until accounts exist
     fruits_dir: str = "app/fruits/manifests"  # folder of fruit manifests (YAML), relative to the backend folder

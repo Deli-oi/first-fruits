@@ -2,11 +2,12 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
-from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import recall
@@ -15,7 +16,7 @@ from .config import get_settings
 from .daylog import day_log_markdown
 from .db import close_client, ensure_indexes, get_db
 from .fruits.routes import router as fruits_router
-from .fruits.routes import same_secret, session_principal
+from .fruits.routes import OWNER_COOKIE, same_secret, session_cookie_name, session_principal
 from .llm import fish_speech
 from .speech import issue_text, read_aloud
 from .models import (
@@ -40,24 +41,16 @@ from .store import InMemoryStore, MongoStore, Store
 COOKIE = "wk_auth"
 
 
-async def require_token(
-    authorization: str = Header(default=""),
-    wk_auth: str = Cookie(default=""),
-    ff_session: str = Cookie(default=""),
-) -> None:
+async def require_token(request: Request, authorization: str = Header(default="")) -> None:
     """The owner's issue, quiz and tasks. The bearer token, the /go/<token> cookie, or a signed-in
     owner session opens them. Anyone else signed in is refused, not shown the owner's data.
-
-    The cookie exists so the app served from this host needs no setting up: open the link once
-    in a window and that window stays signed in. A Home Screen install has its own cookie jar,
-    same as its own storage, so opening the link there does the same job.
 
     Constant-time compares: a plain comparison leaks the token's length and prefix by timing.
     """
     token = get_settings().api_token
-    if same_secret(wk_auth, token) or same_secret(authorization, f"Bearer {token}"):
+    if same_secret(request.cookies.get(OWNER_COOKIE, ""), token) or same_secret(authorization, f"Bearer {token}"):
         return
-    who = await session_principal(ff_session)
+    who = await session_principal(request.cookies.get(session_cookie_name(), ""))
     if who is not None:
         if who.is_admin:
             return
@@ -115,6 +108,36 @@ auth = [Depends(require_token)]
 app.include_router(fruits_router)
 
 
+UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+@app.middleware("http")
+async def refuse_cross_site_requests(request: Request, call_next):
+    """A page on another site must not be able to act as a signed-in person.
+
+    Applies to anything that changes data and rides on a cookie (and to sign-in itself, so a stranger's
+    page cannot sign a visitor into the stranger's account). A request carrying its own Authorization
+    header has no ambient credential, so it is not subject to this. Browsers always send Origin on these
+    requests; a missing one is accepted only when the browser says it is same-origin.
+    """
+    if request.method in UNSAFE and not request.headers.get("authorization"):
+        cfg = get_settings()
+        cookie_auth = OWNER_COOKIE in request.cookies or session_cookie_name() in request.cookies
+        if cookie_auth or request.url.path in ("/auth/login", "/auth/reset"):
+            origin = request.headers.get("origin")
+            host = request.headers.get("host", "")
+            if origin and origin != "null":
+                same = urlparse(origin).netloc == host or (cfg.public_origin and origin == cfg.public_origin)
+            else:
+                same = not origin and request.headers.get("sec-fetch-site") in ("same-origin", "none")
+            if not same:
+                return JSONResponse({"detail": "cross-site request refused"}, status_code=403)
+            has_body = request.headers.get("content-length", "0") not in ("0", "")
+            if has_body and not request.headers.get("content-type", "").startswith("application/json"):
+                return JSONResponse({"detail": "JSON only"}, status_code=415)
+    return await call_next(request)
+
+
 STATIC_DIR = Path(__file__).parent / "static"
 STATIC = STATIC_DIR / "index.html"
 
@@ -141,7 +164,7 @@ def sign_in(key: str, request: Request) -> RedirectResponse:
     Whoever holds this link holds the data, exactly like the bearer token it carries, so it is
     a bookmark and not something to post anywhere.
     """
-    if not same_secret(key, get_settings().api_token):
+    if not get_settings().enable_go_link or not same_secret(key, get_settings().api_token):
         raise HTTPException(status_code=404, detail="not found")
     r = RedirectResponse("/", status_code=303)
     r.set_cookie(

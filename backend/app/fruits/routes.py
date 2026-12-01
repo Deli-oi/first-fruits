@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
@@ -23,24 +23,34 @@ from . import google_oauth
 from .connections import ConnectionError_, ConnectionVault
 from .netguard import UnsafeUrl, assert_public_https
 from .passwords import MAX_LENGTH, verify_password
-from .ratelimit import FailureLimiter
+from .ratelimit import FailureLimiter, delay_after
 from .store import FruitStore, InMemoryFruitStore, MongoFruitStore
 from .templates import UnknownTemplate, catalog, instantiate
 from .users import (
-    UserError, authenticate, create_user, hash_token, rotate_token, session_user, set_credentials,
+    RESET_MINUTES, UserError, authenticate, create_user, hash_token, issue_reset, redeem_reset, session_user, set_credentials,
     start_session,
 )
 
 router = APIRouter()
 _memory = InMemoryFruitStore()
-COOKIE = "wk_auth"  # the owner's link cookie, set by /go/<token>
-SESSION = "ff_session"  # the sign-in cookie
+OWNER_COOKIE = "wk_auth"  # the owner's link cookie, set by /go/<token>
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-_limiter = FailureLimiter(max_failures=5, limits={"ip": 20})  # per account 5, per address 20
+_sleep = asyncio.sleep  # a test replaces this so slowed-down answers do not slow the tests
+
+
+def session_cookie_name() -> str:
+    """`__Host-` makes the browser refuse the cookie unless it is Secure, set for this exact host, and
+    path "/". It needs https, so local development (DEBUG) uses a plain name."""
+    return "ff_session" if get_settings().debug else "__Host-ff_session"
 
 
 def fruit_store() -> FruitStore:
     return _memory if get_settings().store == "memory" else MongoFruitStore(get_db())
+
+
+def limiter(store: FruitStore) -> FailureLimiter:
+    # Per account 5 wrong tries in 15 minutes, per address 20. Counted in the database.
+    return FailureLimiter(store, max_failures=5, limits={"ip": 20})
 
 
 def today() -> str:
@@ -63,22 +73,15 @@ async def session_principal(token: str) -> Principal | None:
     return Principal(row["user_id"], bool(row.get("is_admin"))) if row else None
 
 
-async def current_user(
-    authorization: str = Header(default=""),
-    wk_auth: str = Cookie(default=""),
-    ff_session: str = Cookie(default=""),
-) -> Principal:
-    """Who is calling: the owner's token or link cookie, a person's own token, or a signed-in session."""
+async def current_user(request: Request, authorization: str = Header(default="")) -> Principal:
+    """Who is calling: the owner's token (a Railway variable) or link cookie, or a signed-in session.
+    There are no other tokens."""
     cfg = get_settings()
     bearer = authorization[7:] if authorization.startswith("Bearer ") else ""
-    token = bearer or wk_auth
+    token = bearer or request.cookies.get(OWNER_COOKIE, "")
     if token and same_secret(token, cfg.api_token):
         return Principal(cfg.default_user_id, True)
-    if token:
-        row = await fruit_store().find_user_by_token_hash(hash_token(token))
-        if row:
-            return Principal(row["user_id"], False)
-    who = await session_principal(ff_session)
+    who = await session_principal(request.cookies.get(session_cookie_name(), ""))
     if who:
         return who
     raise HTTPException(status_code=401, detail="not signed in")
@@ -99,54 +102,67 @@ class Login(BaseModel):
 
 
 def _client_ip(request: Request) -> str:
-    fwd = request.headers.get("x-forwarded-for", "")
-    return (fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "")) or "?"
+    # Railway's edge sets X-Real-IP to the caller. The first X-Forwarded-For entry can be written by the
+    # caller, so it is not trusted over it.
+    return request.headers.get("x-real-ip") or (request.client.host if request.client else "") or "?"
 
 
-def _secure(request: Request) -> bool:
-    return request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "") == "https"
-
-
-def _set_session_cookie(response: Response, request: Request, token: str) -> None:
+def _set_session_cookie(response: Response, token: str) -> None:
     response.set_cookie(
-        SESSION, token, max_age=60 * 60 * 24 * get_settings().session_days,
-        httponly=True, samesite="lax", secure=_secure(request), path="/",
+        session_cookie_name(), token, max_age=60 * 60 * 24 * get_settings().session_days,
+        httponly=True, samesite="lax", secure=not get_settings().debug, path="/",
     )
+
+
+def _clear_session_cookie(response: Response) -> None:
+    response.delete_cookie(session_cookie_name(), path="/", secure=not get_settings().debug, httponly=True, samesite="lax")
 
 
 @router.post("/auth/login")
 async def login(body: Login, request: Request, response: Response) -> dict:
-    """Sign in with an email and password. Wrong guesses are counted, and too many are refused."""
+    """Sign in with an email and password. Wrong guesses are counted, slowed, and eventually refused."""
+    store = fruit_store()
+    lim = limiter(store)
     email_key = f"email:{body.email.strip().lower()}"
     keys = (email_key, f"ip:{_client_ip(request)}")
-    if _limiter.blocked(*keys):
+    if await lim.blocked(*keys):
         raise HTTPException(status_code=429, detail="too many tries; wait a few minutes")
-    store = fruit_store()
     row = await authenticate(store, body.email, body.password)
     if row is None:
-        _limiter.fail(*keys)
+        await lim.fail(*keys)
+        await _sleep(delay_after(await lim.count(email_key)))
         raise HTTPException(status_code=401, detail="that email and password do not match")
-    _limiter.clear(email_key)
-    token = await start_session(store, row["user_id"], get_settings().session_days)
-    _set_session_cookie(response, request, token)
+    await lim.clear(email_key)
+    token = await start_session(store, row["user_id"], get_settings().session_days)  # a new one every time
+    _set_session_cookie(response, token)
     return {"user_id": row["user_id"], "name": row.get("name", ""), "is_admin": bool(row.get("is_admin"))}
 
 
 @router.post("/auth/logout")
-async def logout(response: Response, ff_session: str = Cookie(default="")) -> dict:
-    if ff_session:
-        await fruit_store().delete_session(hash_token(ff_session))
-    response.delete_cookie(SESSION, path="/")
+async def logout(request: Request, response: Response) -> dict:
+    token = request.cookies.get(session_cookie_name(), "")
+    if token:
+        await fruit_store().delete_session(hash_token(token))
+    _clear_session_cookie(response)
+    return {"ok": True}
+
+
+@router.post("/auth/logout-all")
+async def logout_everywhere(response: Response, who: Principal = Depends(current_user)) -> dict:
+    """End every sign-in of this person, on every device, including this one."""
+    await fruit_store().delete_user_sessions(who.user_id)
+    _clear_session_cookie(response)
     return {"ok": True}
 
 
 @router.get("/auth/me")
-async def me(who: Principal = Depends(current_user), ff_session: str = Cookie(default="")) -> dict:
+async def me(request: Request, who: Principal = Depends(current_user)) -> dict:
     row = await fruit_store().get_user(who.user_id) or {}
     return {
         "user_id": who.user_id, "name": row.get("name", ""), "email": row.get("email", ""),
         "is_admin": who.is_admin, "has_password": bool(row.get("password_hash")),
-        "by_password": await session_principal(ff_session) is not None,  # false for the owner's link or token
+        # false for the owner's link or token, which have no password sign-in to sign out of
+        "by_password": await session_principal(request.cookies.get(session_cookie_name(), "")) is not None,
     }
 
 
@@ -157,7 +173,7 @@ class PasswordChange(BaseModel):
 
 @router.post("/auth/password")
 async def change_password(
-    body: PasswordChange, response: Response, request: Request, who: Principal = Depends(current_user)
+    body: PasswordChange, response: Response, who: Principal = Depends(current_user)
 ) -> dict:
     """Change your own password. Every older sign-in of yours ends; this window gets a fresh one."""
     store = fruit_store()
@@ -168,8 +184,35 @@ async def change_password(
         await set_credentials(store, who.user_id, row["email"], body.new)
     except UserError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    token = await start_session(store, who.user_id, get_settings().session_days)
-    _set_session_cookie(response, request, token)
+    await store.append_audit(who.user_id, _audit("password_changed", "you changed your password"))
+    _set_session_cookie(response, await start_session(store, who.user_id, get_settings().session_days))
+    return {"ok": True}
+
+
+def _audit(action: str, reason: str) -> dict:
+    return {"at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"), "action": action, "ref": "-", "reason": reason}
+
+
+class ResetUse(BaseModel):
+    secret: str = Field(max_length=200)
+    new_password: str = Field(max_length=MAX_LENGTH)
+
+
+@router.post("/auth/reset")
+async def use_reset_link(body: ResetUse, request: Request) -> dict:
+    """Choose a new password with a one-time link from the owner. Nobody is signed in by this."""
+    store = fruit_store()
+    lim = limiter(store)
+    ip_key = f"ip:{_client_ip(request)}"
+    if await lim.blocked(ip_key):
+        raise HTTPException(status_code=429, detail="too many tries; wait a few minutes")
+    try:
+        user_id = await redeem_reset(store, body.secret, body.new_password)
+    except UserError as exc:
+        if "link" in str(exc):  # a bad link counts against the address; a weak password does not
+            await lim.fail(ip_key)
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await store.append_audit(user_id, _audit("reset_used", "password chosen with a reset link"))
     return {"ok": True}
 
 
@@ -320,43 +363,17 @@ async def my_connections(who: Principal = Depends(current_user)) -> list[str]:
 class NewUser(BaseModel):
     user_id: str = Field(max_length=40)
     name: str = Field(default="", max_length=80)
-    email: str = Field(default="", max_length=320)
-    password: str = Field(default="", max_length=MAX_LENGTH)  # a first password; they can change it
+    email: str = Field(max_length=320)
+    password: str = Field(max_length=MAX_LENGTH)  # a first password; they can change it from Account
 
 
 @router.post("/admin/users")
 async def admin_create_user(body: NewUser, _: Principal = Depends(admin_only)) -> dict:
-    if bool(body.email) != bool(body.password):
-        raise HTTPException(status_code=422, detail="give an email and a password together, or neither")
-    store = fruit_store()
     try:
-        token = await create_user(store, body.user_id, body.name)
-        if body.email:
-            await set_credentials(store, body.user_id, body.email, body.password, is_admin=False)
-    except UserError as exc:
-        if body.email and await store.get_user(body.user_id) and "already exists" not in str(exc):
-            await store.delete_user_row(body.user_id)  # do not leave a half-made account behind
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    note = "the token is shown once; the person signs in with the email and password"
-    return {"user_id": body.user_id, "token": token, "note": note}
-
-
-class OwnerLogin(BaseModel):
-    email: str = Field(max_length=320)
-    password: str = Field(max_length=MAX_LENGTH)
-    name: str = Field(default="", max_length=80)
-
-
-@router.post("/admin/owner")
-async def admin_set_owner_login(body: OwnerLogin, who: Principal = Depends(admin_only)) -> dict:
-    """Give the owner account an email and password, so the owner can sign in like anyone else."""
-    try:
-        await set_credentials(
-            fruit_store(), who.user_id, body.email, body.password, is_admin=True, name=body.name or None
-        )
+        await create_user(fruit_store(), body.user_id, body.name, body.email, body.password)
     except UserError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return {"ok": True, "user_id": who.user_id}
+    return {"user_id": body.user_id}
 
 
 @router.get("/admin/users")
@@ -364,12 +381,18 @@ async def admin_list_users(_: Principal = Depends(admin_only)) -> list[dict]:
     return await fruit_store().list_users()
 
 
-@router.post("/admin/users/{user_id}/token")
-async def admin_rotate_token(user_id: str, _: Principal = Depends(admin_only)) -> dict:
+@router.post("/admin/users/{user_id}/reset-link")
+async def admin_reset_link(user_id: str, request: Request, who: Principal = Depends(admin_only)) -> dict:
+    """A one-time link for a person to choose their own password. Shown once, good for 30 minutes.
+    The secret sits after the # so it is never sent to a server or written in a log."""
+    store = fruit_store()
     try:
-        return {"user_id": user_id, "token": await rotate_token(fruit_store(), user_id)}
+        secret = await issue_reset(store, user_id, who.user_id)
     except UserError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    await store.append_audit(user_id, _audit("reset_issued", f"reset link issued by {who.user_id}"))
+    host = request.headers.get("host", "")
+    return {"link": f"https://{host}/#reset={secret}", "expires_in_minutes": RESET_MINUTES}
 
 
 @router.delete("/admin/users/{user_id}")

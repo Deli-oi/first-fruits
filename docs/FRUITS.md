@@ -37,24 +37,58 @@ says how its output is used. Design and reasons: `PLAN.md`, `docs/DECISIONS.md` 
 
 ## Accounts and signing in
 
-People sign in with an email and a password. The page served by the backend shows a sign-in form to any
-window that has no sign-in, and it opens a cookie (`ff_session`, HttpOnly, SameSite=Lax, Secure on https)
-that lasts 30 days. Only a hash of the cookie is stored, and passwords are stored as scrypt hashes.
+Design and reasons: `reports/Web app login design.md`. In short, a person signs in with an email and a
+password and gets a session cookie. There are no per-person API tokens.
 
-- **The owner** signs in from two Railway variables, like every other setting: `OWNER_EMAIL` and
-  `OWNER_PASSWORD` (10 or more characters), and optionally `OWNER_NAME`. The server applies them at every
-  start. Changing the password variable and redeploying changes the password and ends older sign-ins.
-  A bad value is reported in the log and ignored; it never stops the app. The old `/go/<API_TOKEN>` link
-  still works too, so nobody is locked out.
-- **Another person** is created by the owner: `POST /admin/users` with `user_id`, `name`, `email` and a first
-  `password` (10 or more characters). They can change it from Account. They see only the Fruits screen. Their
-  fruits, briefing and connections are theirs alone, and the owner's issue, quiz, tasks and voices answer them
-  with 403.
-- **Too many wrong guesses:** 5 per email in 15 minutes locks that email, and 20 per address locks the address.
-  The count is in memory and resets on a restart.
-- **Changing a password** ends every other sign-in of that person. Deleting a person ends all of theirs and
-  destroys their connections' key.
-- Wrong email and wrong password give the same answer, and both take the same time to check.
+**Every key and token is a Railway variable.** `API_TOKEN` (the owner's own token), `GEMINI_API_KEY`, the Fish
+keys, `TOKEN_ENC_KEY`, the Google client values, and the owner's `OWNER_EMAIL` and `OWNER_PASSWORD` are all
+settings on the server. Nothing the app needs to run is created in the database, and no person is given a key.
+The only secrets stored in the database are the ones a person hands over to connect a source (a Google
+refresh token, an app password), and those are encrypted with `TOKEN_ENC_KEY`.
+
+| Variable | Purpose |
+|---|---|
+| `OWNER_EMAIL`, `OWNER_PASSWORD` (15 or more characters), `OWNER_NAME` | The owner's sign-in. Applied at every start; unchanged if already current. Once you have signed in you can delete `OWNER_PASSWORD`, and nothing changes |
+| `API_TOKEN` | The owner's token for the GitHub Pages copy, the iOS app and scripts. Never given to anyone else |
+| `ENABLE_GO_LINK` | `true` by default. The old `/go/<API_TOKEN>` link puts a credential in a web address; set `false` once you sign in with a password |
+| `PUBLIC_ORIGIN` | Only needed if the app is reached under a different address than its own Host |
+| `SESSION_DAYS` | How long a sign-in lasts. Default 30 |
+
+**Passwords.** Argon2id at OWASP's minimum cost (19 MiB, 2 passes). At least 15 characters, up to 200, no
+other rules and no forced changes (NIST 800-63B-4). A new password is checked against Have I Been Pwned's
+leaked-password list by sending only the first 5 characters of its hash; if that service is down, the
+password is accepted and the miss is logged. A hash made with weaker settings is upgraded at the next
+sign-in.
+
+**The cookie.** `__Host-ff_session`: Secure, HttpOnly, SameSite=Lax, Path=/, no Domain, 30 days. Only a hash
+of it is stored. A new one is made at every sign-in. In local development (`DEBUG=true`) it is a plain
+`ff_session`, because the `__Host-` rules need https.
+
+**Other sites.** Anything that changes data, and sign-in itself, must come from this site: the browser's
+`Origin` has to match this address (or `PUBLIC_ORIGIN`), or the browser must say the request is same-origin,
+and a body must be JSON. A request that carries its own `Authorization` header has no cookie to forge and
+is exempt. CORS stays open for the GitHub Pages copy, but it never allows credentials.
+
+**Wrong guesses.** 5 wrong tries per email and 20 per address in 15 minutes lock that email or address (the
+address comes from Railway's `X-Real-IP`). Each wrong answer is slowed, up to 2 seconds. The counts are in
+MongoDB, so a restart does not forget them. Wrong email and wrong password give the same answer and take the
+same time.
+
+**Forgotten passwords: the owner's reset link.** In Account, People, the owner makes a one-time link for a
+person. It looks like `https://<host>/#reset=<secret>`; the secret is after the `#`, so no server or log sees
+it. It works once, for 30 minutes, and only its hash is stored. The person opens it, types a new password
+twice, and is then asked to sign in. The owner never learns the password. Using it ends their older
+sign-ins. Issuing and using a link are written to the access log.
+
+**People.** In Account, People: add a person (name, email, first password), make a reset link, remove a person.
+They see only the Fruits screen. Their fruits, briefing and connections are theirs alone, and the owner's
+issue, quiz, tasks and voices answer them with 403.
+
+**Signing out.** Sign out ends this window; Sign out everywhere ends every sign-in of that person.
+
+**Not built yet** (all in the report, in priority order): sign-in codes and password reset by email (needs an
+email service, and Railway's cheaper plans block SMTP, so it would use an HTTPS email API such as Resend), a
+second step for the owner, passkeys, bot protection, and a list of a person's active sessions.
 
 ## One set of keys for everyone
 
@@ -68,9 +102,9 @@ owner's. Where each is spent:
 
 ## Running people
 
-`GET /admin/users` lists people (never their hashes). `POST /admin/users/{id}/token` rotates a person's old
-API-style token, which still works as a bearer for scripts. `DELETE /admin/users/{id}` removes a person, their
-fruits, briefings and sessions, and destroys their key.
+`GET /admin/users` lists people (never their hashes). `POST /admin/users/{id}/reset-link` makes a one-time
+reset link. `DELETE /admin/users/{id}` removes a person, their fruits, briefings and sessions, and destroys
+their key. All three are owner-only, and the People screen uses them.
 
 ## Not done, or not checked
 
@@ -81,8 +115,7 @@ fruits, briefings and sessions, and destroys their key.
 - **Google sign-in with real credentials**, **Gmail over IMAP with a real app password**, and **a real
   calendar link.** Each is tested with the network faked.
 - **Google verification.** More than 100 Google users needs brand verification for the Calendar scope.
-- **A setup screen for helpers.** The owner creates a person with the admin route; there is no screen for it, no
-  password-reset email, and no self-service sign-up.
+- **Self-service sign-up and email.** The owner makes accounts and reset links by hand. Nothing is emailed.
 - **Sign-in in front of the old routes is untested against the real Atlas store** (tested in memory and in a browser).
 - **Per-person tasks.** The day note uses the owner's task list only.
 - **Legal.** Privacy policy, terms, written authorization for setting up someone's accounts: needs a lawyer.

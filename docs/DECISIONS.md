@@ -140,11 +140,26 @@ service for very busy and older people, so it is per user from the start.
 
 ## Accounts sign in with an email and password
 
-*1 December 2026.* Every account uses the owner's server keys (Gemini, Fish); connections belong to the
-account that made them. Sessions are random cookies whose hash is stored; passwords are scrypt. The owner's
-`/go/<API_TOKEN>` link stays, so a lost password never locks the owner out. The owner's issue, quiz and
-voices are not multi-tenant, so any account that is not the owner is refused them (403), and the app shows such
-an account only the Fruits screen. No sign-up page and no password-reset email yet: the owner makes accounts.
+*1 December 2026. Hardened the same day after the research in `reports/Web app login design.md`.*
+Every account uses the owner's server keys (Gemini, Fish); connections belong to the account that made them.
+
+- **No per-person tokens.** A person's only credential is their password and the session it opens. A
+  long-lived key in someone's hands bypasses the sign-in controls and is hard to revoke. The owner's own
+  `API_TOKEN` stays as a Railway variable, because the GitHub Pages copy and the iOS app use it.
+- **Every secret is a Railway variable**, including the owner's login (`OWNER_EMAIL`, `OWNER_PASSWORD`).
+- **Argon2id, 15-character minimum, a leaked-password check, no composition rules.** The first version used
+  scrypt below OWASP's minimum and a 10-character rule, which was below NIST's 15 for a password-only login.
+- **Counts of wrong guesses are in the database**, not in memory, so a restart does not reset an attacker.
+- **The cross-site request check** is on top of SameSite, because OWASP says SameSite alone is not enough.
+- **CORS stays open (without credentials)** because the GitHub Pages copy is a different site that uses a
+  bearer token. The research suggested removing it for a same-origin-only app; this app has a second front end.
+- **The old `/go/<API_TOKEN>` link stays, switchable off** (`ENABLE_GO_LINK=false`). It puts a permanent
+  credential in a web address, which the research called the worst case, but removing it would lock out the
+  owner before they have a password.
+- **Resets are owner-issued links**, because there is no email service yet. Email comes next: Railway blocks
+  SMTP on its cheaper plans, so it would be an HTTPS email API.
+- The owner's issue, quiz and voices are not multi-tenant, so any account that is not the owner is refused
+  them (403), and the app shows such an account only the Fruits screen.
 
 ## The backend never calls Claude
 

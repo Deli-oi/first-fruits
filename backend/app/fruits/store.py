@@ -4,6 +4,7 @@ Kept apart from app/store.py (the issue and quiz store) so the fruit system has 
 change. Every row carries a user_id; nothing here ever reads across users.
 """
 
+from datetime import datetime
 from typing import Protocol
 
 from pymongo.asynchronous.database import AsyncDatabase
@@ -26,7 +27,6 @@ class FruitStore(Protocol):
     # Accounts and each user's fruit list.
     async def put_user(self, user_id: str, doc: dict) -> None: ...
     async def get_user(self, user_id: str) -> dict | None: ...
-    async def find_user_by_token_hash(self, token_hash: str) -> dict | None: ...
     async def list_users(self) -> list[dict]: ...
     async def delete_user_row(self, user_id: str) -> None: ...
     async def put_config(self, user_id: str, name: str, manifest: dict) -> None: ...
@@ -39,6 +39,13 @@ class FruitStore(Protocol):
     async def get_session(self, token_hash: str) -> dict | None: ...
     async def delete_session(self, token_hash: str) -> None: ...
     async def delete_user_sessions(self, user_id: str, keep: str = "") -> None: ...
+    # Failed sign-ins, kept in the database so a restart does not forget them.
+    async def add_failure(self, key: str, at: datetime) -> None: ...
+    async def count_failures(self, key: str, since: datetime) -> int: ...
+    async def clear_failures(self, key: str) -> None: ...
+    # One-time password reset links. Only a hash of the link's secret is stored.
+    async def put_reset(self, token_hash: str, doc: dict) -> None: ...
+    async def pop_reset(self, token_hash: str) -> dict | None: ...
     # Short-lived OAuth sign-in state: binds a callback to the user and PKCE verifier that began it.
     async def put_oauth_state(self, state: str, doc: dict) -> None: ...
     async def pop_oauth_state(self, state: str) -> dict | None: ...
@@ -54,6 +61,8 @@ class MongoFruitStore:
         self.users = db.fruit_users
         self.configs = db.fruit_configs
         self.sessions = db.fruit_sessions
+        self.failures = db.fruit_login_failures
+        self.resets = db.fruit_resets
 
     async def save_briefing(self, user_id: str, day: str, doc: dict) -> None:
         await self.briefings.update_one(
@@ -104,11 +113,8 @@ class MongoFruitStore:
     async def get_user(self, user_id: str) -> dict | None:
         return await self.users.find_one({"user_id": user_id}, {"_id": 0})
 
-    async def find_user_by_token_hash(self, token_hash: str) -> dict | None:
-        return await self.users.find_one({"token_hash": token_hash}, {"_id": 0})
-
     async def list_users(self) -> list[dict]:
-        return [r async for r in self.users.find({}, {"_id": 0, "token_hash": 0}).sort("user_id", 1)]
+        return [r async for r in self.users.find({}, {"_id": 0, "token_hash": 0, "password_hash": 0}).sort("user_id", 1)]
 
     async def delete_user_row(self, user_id: str) -> None:
         await self.users.delete_one({"user_id": user_id})
@@ -128,10 +134,26 @@ class MongoFruitStore:
         await self.configs.delete_many({"user_id": user_id})
         await self.briefings.delete_many({"user_id": user_id})
         await self.sessions.delete_many({"user_id": user_id})
+        await self.resets.delete_many({"user_id": user_id})
         # The access log is kept: it holds who, what and when, never a secret or content.
 
     async def find_user_by_email(self, email: str) -> dict | None:
         return await self.users.find_one({"email": email}, {"_id": 0})
+
+    async def add_failure(self, key: str, at: datetime) -> None:
+        await self.failures.insert_one({"key": key, "at": at})
+
+    async def count_failures(self, key: str, since: datetime) -> int:
+        return await self.failures.count_documents({"key": key, "at": {"$gt": since}})
+
+    async def clear_failures(self, key: str) -> None:
+        await self.failures.delete_many({"key": key})
+
+    async def put_reset(self, token_hash: str, doc: dict) -> None:
+        await self.resets.update_one({"token_hash": token_hash}, {"$set": doc}, upsert=True)
+
+    async def pop_reset(self, token_hash: str) -> dict | None:
+        return await self.resets.find_one_and_delete({"token_hash": token_hash}, projection={"_id": 0})
 
     async def put_session(self, token_hash: str, doc: dict) -> None:
         await self.sessions.update_one({"token_hash": token_hash}, {"$set": doc}, upsert=True)
@@ -163,6 +185,8 @@ class InMemoryFruitStore:
         self.users: dict[str, dict] = {}
         self.configs: dict[tuple[str, str], dict] = {}
         self.sessions: dict[str, dict] = {}
+        self.failures: list[tuple[str, datetime]] = []
+        self.resets: dict[str, dict] = {}
 
     async def save_briefing(self, user_id: str, day: str, doc: dict) -> None:
         self.briefings[(user_id, day)] = {**doc, "user_id": user_id, "date": day}
@@ -210,11 +234,11 @@ class InMemoryFruitStore:
     async def get_user(self, user_id: str) -> dict | None:
         return self.users.get(user_id)
 
-    async def find_user_by_token_hash(self, token_hash: str) -> dict | None:
-        return next((u for u in self.users.values() if u.get("token_hash") == token_hash), None)
-
     async def list_users(self) -> list[dict]:
-        return [{k: v for k, v in u.items() if k != "token_hash"} for u in sorted(self.users.values(), key=lambda u: u["user_id"])]
+        return [
+            {k: v for k, v in u.items() if k not in ("token_hash", "password_hash")}
+            for u in sorted(self.users.values(), key=lambda u: u["user_id"])
+        ]
 
     async def delete_user_row(self, user_id: str) -> None:
         self.users.pop(user_id, None)
@@ -232,6 +256,7 @@ class InMemoryFruitStore:
         self.configs = {k: v for k, v in self.configs.items() if k[0] != user_id}
         self.briefings = {k: v for k, v in self.briefings.items() if k[0] != user_id}
         self.sessions = {h: v for h, v in self.sessions.items() if v["user_id"] != user_id}
+        self.resets = {h: v for h, v in self.resets.items() if v["user_id"] != user_id}
 
     async def find_user_by_email(self, email: str) -> dict | None:
         return next((u for u in self.users.values() if u.get("email") == email), None)
@@ -247,3 +272,18 @@ class InMemoryFruitStore:
 
     async def delete_user_sessions(self, user_id: str, keep: str = "") -> None:
         self.sessions = {h: v for h, v in self.sessions.items() if v["user_id"] != user_id or h == keep}
+
+    async def add_failure(self, key: str, at: datetime) -> None:
+        self.failures.append((key, at))
+
+    async def count_failures(self, key: str, since: datetime) -> int:
+        return sum(1 for k, t in self.failures if k == key and t > since)
+
+    async def clear_failures(self, key: str) -> None:
+        self.failures = [(k, t) for k, t in self.failures if k != key]
+
+    async def put_reset(self, token_hash: str, doc: dict) -> None:
+        self.resets[token_hash] = {**doc, "token_hash": token_hash}
+
+    async def pop_reset(self, token_hash: str) -> dict | None:
+        return self.resets.pop(token_hash, None)

@@ -1,36 +1,53 @@
-"""Counts failed sign-ins so a password cannot be guessed at speed. In memory, so it resets on a
-restart and is per server process; the app runs one process, which is enough at this size."""
+"""Counts failed sign-ins so a password cannot be guessed at speed.
 
-import time
-from collections import defaultdict
+The counts live in the database, so a restart or a second server does not give an attacker a fresh
+start. A key is a prefix and a value, such as `email:sam@example.com` or `ip:203.0.113.9`, and each prefix
+can have its own ceiling: one account is one person's password, while one address can be a whole household.
+"""
+
 from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
+
+from .store import FruitStore
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 class FailureLimiter:
     def __init__(
-        self, max_failures: int = 5, window: float = 900, clock: Callable[[], float] = time.monotonic,
+        self,
+        store: FruitStore,
+        max_failures: int = 5,
+        window: timedelta = timedelta(minutes=15),
         limits: dict[str, int] | None = None,
+        clock: Callable[[], datetime] = _now,
     ):
-        # `limits` gives a key prefix its own ceiling, so one address can be allowed more tries than
-        # one account (a household shares an address; an account is one person's password).
-        self.max, self.window, self.clock, self.limits = max_failures, window, clock, limits or {}
-        self._fails: dict[str, list[float]] = defaultdict(list)
+        self.store, self.max, self.window, self.limits, self.clock = store, max_failures, window, limits or {}, clock
 
-    def _recent(self, key: str) -> list[float]:
-        cutoff = self.clock() - self.window
-        self._fails[key] = [t for t in self._fails[key] if t > cutoff]
-        if not self._fails[key]:
-            del self._fails[key]
-            return []
-        return self._fails[key]
+    def _ceiling(self, key: str) -> int:
+        return self.limits.get(key.split(":", 1)[0], self.max)
 
-    def blocked(self, *keys: str) -> bool:
-        return any(len(self._recent(k)) >= self.limits.get(k.split(':', 1)[0], self.max) for k in keys)
+    async def count(self, key: str) -> int:
+        return await self.store.count_failures(key, self.clock() - self.window)
 
-    def fail(self, *keys: str) -> None:
+    async def blocked(self, *keys: str) -> bool:
         for k in keys:
-            self._fails[k].append(self.clock())
+            if await self.count(k) >= self._ceiling(k):
+                return True
+        return False
 
-    def clear(self, *keys: str) -> None:
+    async def fail(self, *keys: str) -> None:
         for k in keys:
-            self._fails.pop(k, None)
+            await self.store.add_failure(k, self.clock())
+
+    async def clear(self, *keys: str) -> None:
+        for k in keys:
+            await self.store.clear_failures(k)
+
+
+def delay_after(failures: int) -> float:
+    """Seconds to wait before answering a wrong password: 0, then 0.5, 1, 2, capped at 2. Slows guessing without
+    locking anyone out for long."""
+    return 0.0 if failures <= 1 else min(0.25 * 2 ** (failures - 1), 2.0)

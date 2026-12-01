@@ -1,58 +1,34 @@
-"""Accounts: a person gets a user id and one secret token. Only the token's hash is stored."""
+"""Accounts: who a person is, how they sign in, and how a forgotten password is replaced.
+
+There are no per-person API tokens. A person signs in with an email and password and gets a session
+cookie; the only other credential is the owner's own token, which is a Railway variable.
+"""
 
 import hashlib
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from .passwords import burn_time, check_strength, hash_password, verify_password
+from . import breach
+from .passwords import (
+    WeakPassword, burn_time, check_length, hash_password, needs_rehash, verify_password,
+)
 from .schema import SNAKE
 from .store import FruitStore
 
 _ID = re.compile(SNAKE)
+_EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,255}\.[^@\s]{2,}$")
 
-
-def new_token() -> str:
-    return "ff_" + secrets.token_urlsafe(32)
-
-
-def hash_token(token: str) -> str:
-    # The token is 256 random bits, so a plain SHA-256 is enough; there is nothing to brute-force.
-    return hashlib.sha256(token.encode()).hexdigest()
+RESET_MINUTES = 30
 
 
 class UserError(ValueError):
     pass
 
 
-async def create_user(store: FruitStore, user_id: str, name: str) -> str:
-    """Returns the token. It is shown once and cannot be read back."""
-    if not _ID.match(user_id):
-        raise UserError("user id must be lowercase letters, digits and underscores, starting with a letter")
-    if await store.get_user(user_id) is not None:
-        raise UserError("that user already exists")
-    token = new_token()
-    await store.put_user(
-        user_id,
-        {
-            "name": name[:80],
-            "token_hash": hash_token(token),
-            "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        },
-    )
-    return token
-
-
-async def rotate_token(store: FruitStore, user_id: str) -> str:
-    user = await store.get_user(user_id)
-    if user is None:
-        raise UserError("no such user")
-    token = new_token()
-    await store.put_user(user_id, {**user, "token_hash": hash_token(token)})
-    return token
-
-
-_EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,255}\.[^@\s]{2,}$")
+def hash_token(token: str) -> str:
+    # Session and reset secrets are 256 random bits, so a plain SHA-256 is enough: nothing to brute-force.
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
 def normalize_email(email: str) -> str:
@@ -62,15 +38,20 @@ def normalize_email(email: str) -> str:
     return e
 
 
+async def _check_password(password: str) -> None:
+    try:
+        check_length(password)
+        await breach.reject_if_breached(password)
+    except WeakPassword as exc:
+        raise UserError(str(exc)) from exc
+
+
 async def set_credentials(
     store: FruitStore, user_id: str, email: str, password: str, *, is_admin: bool | None = None, name: str | None = None
 ) -> None:
     """Give a person an email and password. Creates the account row if the person has none yet."""
     e = normalize_email(email)
-    try:
-        check_strength(password)
-    except ValueError as exc:
-        raise UserError(str(exc)) from exc
+    await _check_password(password)
     other = await store.find_user_by_email(e)
     if other and other["user_id"] != user_id:
         raise UserError("that email is already in use")
@@ -86,6 +67,14 @@ async def set_credentials(
     await store.delete_user_sessions(user_id)  # a new password ends every older sign-in
 
 
+async def create_user(store: FruitStore, user_id: str, name: str, email: str, password: str) -> None:
+    if not _ID.match(user_id):
+        raise UserError("user id must be lowercase letters, digits and underscores, starting with a letter")
+    if await store.get_user(user_id) is not None:
+        raise UserError("that user already exists")
+    await set_credentials(store, user_id, email, password, is_admin=False, name=name)
+
+
 async def authenticate(store: FruitStore, email: str, password: str) -> dict | None:
     """The account for this email and password, or None. A wrong email costs the same time as a wrong password."""
     try:
@@ -97,7 +86,12 @@ async def authenticate(store: FruitStore, email: str, password: str) -> dict | N
     if not row or not row.get("password_hash"):
         burn_time(password)
         return None
-    return row if verify_password(password, row["password_hash"]) else None
+    if not verify_password(password, row["password_hash"]):
+        return None
+    if needs_rehash(row["password_hash"]):  # made with weaker settings than today's: upgrade it now
+        row = {**row, "password_hash": hash_password(password)}
+        await store.put_user(row["user_id"], row)
+    return row
 
 
 async def start_session(store: FruitStore, user_id: str, days: int) -> str:
@@ -129,13 +123,57 @@ async def session_user(store: FruitStore, token: str) -> dict | None:
     return row
 
 
+# helper-issued password reset ------------------------------------------------------------------
+
+
+async def issue_reset(store: FruitStore, user_id: str, issued_by: str) -> str:
+    """A one-time secret the owner hands to a person, who uses it to choose their own password.
+
+    The owner never learns the new password. The secret is shown once, expires in 30 minutes, works once,
+    and only its hash is stored.
+    """
+    if await store.get_user(user_id) is None:
+        raise UserError("no such user")
+    secret = secrets.token_urlsafe(32)
+    await store.put_reset(
+        hash_token(secret),
+        {
+            "user_id": user_id, "issued_by": issued_by,
+            "expires_at": datetime.now(timezone.utc) + timedelta(minutes=RESET_MINUTES),
+        },
+    )
+    return secret
+
+
+async def redeem_reset(store: FruitStore, secret: str, new_password: str) -> str:
+    """Set the new password with a reset secret. Returns the user id. Nobody is signed in by this."""
+    doc = await store.pop_reset(hash_token(secret)) if secret else None  # taken out first, so it works once
+    if doc is None:
+        raise UserError("this reset link is not valid")
+    expires = doc["expires_at"]
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    if expires < datetime.now(timezone.utc):
+        raise UserError("this reset link has expired; ask for a new one")
+    row = await store.get_user(doc["user_id"])
+    if row is None or not row.get("email"):
+        raise UserError("this reset link is not valid")
+    try:
+        await set_credentials(store, row["user_id"], row["email"], new_password)
+    except UserError:
+        await store.put_reset(hash_token(secret), doc)  # a rejected password does not use up the link
+        raise
+    return row["user_id"]
+
+
 async def bootstrap_owner(store: FruitStore, user_id: str, email: str, password: str, name: str = "") -> str:
     """Make the owner's sign-in match the OWNER_EMAIL and OWNER_PASSWORD variables on the server.
 
     Runs at every start. It changes nothing when they already match, so a restart does not sign the
     owner out, and it applies a new value when a variable is changed. A bad value is reported, not
     raised, so a typo in a variable can never stop the app starting. Returns a short status for the log.
-    The password is never logged.
+    The password is never logged. Once the owner has signed in, OWNER_PASSWORD can be deleted from Railway:
+    with no variable set, nothing changes.
     """
     if not email and not password:
         return "owner sign-in not configured"
