@@ -23,6 +23,16 @@ class FruitStore(Protocol):
     # Append-only access log. There is deliberately no update or delete.
     async def append_audit(self, user_id: str, event: dict) -> None: ...
     async def list_audit(self, user_id: str, limit: int = 100) -> list[dict]: ...
+    # Accounts and each user's fruit list.
+    async def put_user(self, user_id: str, doc: dict) -> None: ...
+    async def get_user(self, user_id: str) -> dict | None: ...
+    async def find_user_by_token_hash(self, token_hash: str) -> dict | None: ...
+    async def list_users(self) -> list[dict]: ...
+    async def delete_user_row(self, user_id: str) -> None: ...
+    async def put_config(self, user_id: str, name: str, manifest: dict) -> None: ...
+    async def list_configs(self, user_id: str) -> list[dict]: ...
+    async def delete_config(self, user_id: str, name: str) -> None: ...
+    async def delete_user_data(self, user_id: str) -> None: ...
     # Short-lived OAuth sign-in state: binds a callback to the user and PKCE verifier that began it.
     async def put_oauth_state(self, state: str, doc: dict) -> None: ...
     async def pop_oauth_state(self, state: str) -> dict | None: ...
@@ -35,6 +45,8 @@ class MongoFruitStore:
         self.secrets = db.fruit_secrets
         self.audit = db.fruit_audit
         self.states = db.fruit_oauth_state
+        self.users = db.fruit_users
+        self.configs = db.fruit_configs
 
     async def save_briefing(self, user_id: str, day: str, doc: dict) -> None:
         await self.briefings.update_one(
@@ -79,6 +91,37 @@ class MongoFruitStore:
         cur = self.audit.find({"user_id": user_id}, {"_id": 0}).sort([("_id", -1)]).limit(limit)
         return [r async for r in cur]
 
+    async def put_user(self, user_id: str, doc: dict) -> None:
+        await self.users.update_one({"user_id": user_id}, {"$set": {**doc, "user_id": user_id}}, upsert=True)
+
+    async def get_user(self, user_id: str) -> dict | None:
+        return await self.users.find_one({"user_id": user_id}, {"_id": 0})
+
+    async def find_user_by_token_hash(self, token_hash: str) -> dict | None:
+        return await self.users.find_one({"token_hash": token_hash}, {"_id": 0})
+
+    async def list_users(self) -> list[dict]:
+        return [r async for r in self.users.find({}, {"_id": 0, "token_hash": 0}).sort("user_id", 1)]
+
+    async def delete_user_row(self, user_id: str) -> None:
+        await self.users.delete_one({"user_id": user_id})
+
+    async def put_config(self, user_id: str, name: str, manifest: dict) -> None:
+        await self.configs.update_one(
+            {"user_id": user_id, "name": name}, {"$set": {"manifest": manifest}}, upsert=True
+        )
+
+    async def list_configs(self, user_id: str) -> list[dict]:
+        return [r["manifest"] async for r in self.configs.find({"user_id": user_id}).sort("name", 1)]
+
+    async def delete_config(self, user_id: str, name: str) -> None:
+        await self.configs.delete_one({"user_id": user_id, "name": name})
+
+    async def delete_user_data(self, user_id: str) -> None:
+        await self.configs.delete_many({"user_id": user_id})
+        await self.briefings.delete_many({"user_id": user_id})
+        # The access log is kept: it holds who, what and when, never a secret or content.
+
     async def put_oauth_state(self, state: str, doc: dict) -> None:
         await self.states.update_one({"state": state}, {"$set": doc}, upsert=True)
 
@@ -94,6 +137,8 @@ class InMemoryFruitStore:
         self.secrets: dict[tuple[str, str], str] = {}
         self.audit: list[dict] = []
         self.states: dict[str, dict] = {}
+        self.users: dict[str, dict] = {}
+        self.configs: dict[tuple[str, str], dict] = {}
 
     async def save_briefing(self, user_id: str, day: str, doc: dict) -> None:
         self.briefings[(user_id, day)] = {**doc, "user_id": user_id, "date": day}
@@ -134,3 +179,31 @@ class InMemoryFruitStore:
 
     async def pop_oauth_state(self, state: str) -> dict | None:
         return self.states.pop(state, None)
+
+    async def put_user(self, user_id: str, doc: dict) -> None:
+        self.users[user_id] = {**doc, "user_id": user_id}
+
+    async def get_user(self, user_id: str) -> dict | None:
+        return self.users.get(user_id)
+
+    async def find_user_by_token_hash(self, token_hash: str) -> dict | None:
+        return next((u for u in self.users.values() if u.get("token_hash") == token_hash), None)
+
+    async def list_users(self) -> list[dict]:
+        return [{k: v for k, v in u.items() if k != "token_hash"} for u in sorted(self.users.values(), key=lambda u: u["user_id"])]
+
+    async def delete_user_row(self, user_id: str) -> None:
+        self.users.pop(user_id, None)
+
+    async def put_config(self, user_id: str, name: str, manifest: dict) -> None:
+        self.configs[(user_id, name)] = manifest
+
+    async def list_configs(self, user_id: str) -> list[dict]:
+        return [m for (u, _n), m in sorted(self.configs.items()) if u == user_id]
+
+    async def delete_config(self, user_id: str, name: str) -> None:
+        self.configs.pop((user_id, name), None)
+
+    async def delete_user_data(self, user_id: str) -> None:
+        self.configs = {k: v for k, v in self.configs.items() if k[0] != user_id}
+        self.briefings = {k: v for k, v in self.briefings.items() if k[0] != user_id}

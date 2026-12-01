@@ -40,10 +40,13 @@ def test_the_app_exposes_the_routes_the_phone_calls():
     """The app reads these by hand; a rename here is a silent failure in the app."""
     from app.main import app as api
 
-    paths = {r.path for r in api.routes}
+    # openapi() lists every route, including those added through include_router, which newer
+    # FastAPI stores as one grouped entry without a path of its own.
+    paths = set(api.openapi()["paths"])
     for path in (
         "/health", "/issue/today", "/quiz/today", "/quiz/submit", "/quiz/skip",
         "/day", "/tasks/today", "/notes", "/notes/today", "/notes/process-now",
         "/readings/today", "/issues", "/regularity", "/evening/summary", "/jarvis/speak",
+        "/fruits/today", "/me/fruits", "/fruit-templates", "/connect/google/start", "/admin/users",
     ):
         assert path in paths, f"{path} is gone; the app still calls it"

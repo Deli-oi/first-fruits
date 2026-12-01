@@ -10,6 +10,7 @@ from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
 from app import main
+from app.fruits import routes as fr
 from app.fruits import FruitManifest, google_oauth
 from app.fruits.connections import ConnectionVault
 from app.fruits.handlers import GmailImapHandler, GoogleCalendarHandler, IcsCalendarHandler
@@ -144,13 +145,11 @@ def test_google_calendar_fruit_fails_clearly_when_not_connected():
 def test_ics_fruit_reads_the_private_link(monkeypatch):
     import app.fruits.handlers.calendar as cal
 
-    async def fake_fetch(url, day, tz):
+    async def fake_fetch(url):
         assert url == "https://calendar.example/private.ics"
-        from app.sources.calendar_ics import parse_day
+        return ICS
 
-        return parse_day(ICS, day, tz)
-
-    monkeypatch.setattr(cal, "fetch_day", fake_fetch)
+    monkeypatch.setattr(cal, "_fetch_text", fake_fetch)
     vault, _ = vault_and_store()
     run(vault.save("eli", "conn_ics", {"url": "https://calendar.example/private.ics"}))
     out = run(IcsCalendarHandler(vault, lambda: "2026-12-01", "America/New_York").run(man("ics-calendar", "conn_ics", "api_key")))
@@ -200,7 +199,7 @@ def client(monkeypatch):
         "token_enc_key": Fernet.generate_key().decode(),
     }.items():
         monkeypatch.setattr(s, k, v)
-    monkeypatch.setattr(main, "_memory_fruits", InMemoryFruitStore())
+    monkeypatch.setattr(fr, "_memory", InMemoryFruitStore())
     return TestClient(main.app, follow_redirects=False)
 
 
@@ -228,7 +227,7 @@ def test_callback_stores_the_refresh_token_encrypted_and_logs_it(client, monkeyp
     state = parse_qs(urlparse(url).query)["state"][0]
     r = client.get(f"/connect/google/callback?code=good-code&state={state}")
     assert r.status_code == 303 and r.headers["location"] == "/?connect=google"
-    stored = main._memory_fruits.secrets[("eli", "conn_gcal")]
+    stored = fr._memory.secrets[("eli", "conn_gcal")]
     assert "r-secret" not in stored  # ciphertext only
     assert client.get("/connect/audit", headers=H).json()[0]["action"] == "save"
     # the state works once
@@ -241,7 +240,7 @@ def test_callback_rejects_unknown_state(client):
 
 
 def test_disconnect_deletes_the_secret_and_logs_it(client):
-    run(ConnectionVault(main.get_settings().token_enc_key, main._memory_fruits).save("eli", "conn_gcal", {"refresh_token": "r"}))
+    run(ConnectionVault(main.get_settings().token_enc_key, fr._memory).save("eli", "conn_gcal", {"refresh_token": "r"}))
     assert client.delete("/connect/conn_gcal", headers=H).json() == {"ok": True}
-    assert ("eli", "conn_gcal") not in main._memory_fruits.secrets
+    assert ("eli", "conn_gcal") not in fr._memory.secrets
     assert json.dumps(client.get("/connect/audit", headers=H).json()).count("delete") == 1

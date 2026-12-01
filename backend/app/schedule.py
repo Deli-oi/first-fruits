@@ -1,6 +1,8 @@
 """Scheduled jobs. Persisted in Atlas through APScheduler's MongoDB job store,
 so they survive a restart of the backend host."""
 
+import logging
+
 from apscheduler.jobstores.mongodb import MongoDBJobStore
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from pymongo import MongoClient
@@ -10,6 +12,8 @@ from .db import get_db
 from .jobs import run_daily_issue, run_evening_check
 from .llm import claude_complete
 from .store import MongoStore
+
+log = logging.getLogger("schedule")
 
 
 async def build_daily_issue() -> None:
@@ -99,7 +103,7 @@ async def build_fruit_briefings() -> None:
 
     from .fruits import load_manifests
     from .fruits.connections import ConnectionVault
-    from .fruits.briefing import build_briefing
+    from .fruits.briefing import build_briefing, gather_manifests
     from .fruits.registry import build_handlers
     from .fruits.store import MongoFruitStore
     from .gemini import gemini_complete
@@ -118,11 +122,20 @@ async def build_fruit_briefings() -> None:
     )
     complete = gemini_complete if s.gemini_api_key else None
     day = today()
-    for user_id in sorted({m.user_id for m in loaded.manifests}):
-        await build_briefing(
-            user_id, day, loaded.manifests, handlers, complete, fruit_store,
-            max_chars=s.fruit_text_max_chars,
+    manifests = await gather_manifests(loaded.manifests, fruit_store, s.default_user_id)
+    for user_id in sorted({m.user_id for m in manifests}):
+        # Tasks are still one list for the owner; other people get their own once tasks are per user.
+        titles = (
+            [t.title for t in await store.list_tasks(day) if t.status == "open"]
+            if user_id == s.default_user_id else []
         )
+        try:
+            await build_briefing(
+                user_id, day, manifests, handlers, complete, fruit_store,
+                max_chars=s.fruit_text_max_chars, open_tasks=titles,
+            )
+        except Exception:  # one person's failure must not stop everyone else's morning
+            log.exception("briefing failed for %s", user_id)
 
 
 def make_scheduler() -> AsyncIOScheduler:

@@ -233,17 +233,19 @@ def test_fruits_today_route_serves_the_saved_briefing(monkeypatch):
     from fastapi.testclient import TestClient
 
     from app import main
+    from app.fruits import routes as fr
 
     s = main.get_settings()
     monkeypatch.setattr(s, "store", "memory")
     monkeypatch.setattr(s, "api_token", "tok")
     monkeypatch.setattr(s, "default_user_id", "eli")
+    monkeypatch.setattr(fr, "_memory", InMemoryFruitStore())
     day = main.today()
     c = TestClient(main.app)
     h = {"Authorization": "Bearer tok"}
     assert c.get("/fruits/today", headers=h).status_code == 404
     assert c.get("/fruits/today").status_code == 401
-    run(main._memory_fruits.save_briefing("eli", day, {"sections": [{"fruit": "bible", "text": "x"}]}))
+    run(fr._memory.save_briefing("eli", day, {"sections": [{"fruit": "bible", "text": "x"}]}))
     r = c.get("/fruits/today", headers=h)
     assert r.status_code == 200 and r.json()["sections"][0]["fruit"] == "bible"
 

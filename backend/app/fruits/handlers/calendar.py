@@ -7,15 +7,27 @@ from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
+import asyncio
+
 import httpx
 
 from .. import google_oauth
 from ..connections import ConnectionError_, ConnectionVault
 from ..runner import FruitOutput
 from ..schema import FruitManifest
-from ...sources.calendar_ics import Event, fetch_day
+from ...sources.calendar_ics import Event, parse_day
+from ..netguard import assert_public_https
 
 EVENTS_URL = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
+
+
+async def _fetch_text(url: str) -> str:
+    """The user's calendar link, public https only, and never followed to another address."""
+    await asyncio.to_thread(assert_public_https, url)
+    async with httpx.AsyncClient(timeout=20, follow_redirects=False) as c:
+        r = await c.get(url)
+        r.raise_for_status()
+        return r.text
 
 
 def events_to_text(events: list[Event]) -> str:
@@ -108,5 +120,6 @@ class IcsCalendarHandler:
         secret = await self._vault.load(
             manifest.user_id, manifest.auth.secret_ref, reason="morning briefing: calendar link"
         )
-        events = await fetch_day(secret["url"], date.fromisoformat(self._today()), self._tz)
+        text = await _fetch_text(secret["url"])
+        events = parse_day(text, date.fromisoformat(self._today()), self._tz)
         return FruitOutput(text=events_to_text(events), data={"count": len(events)})
