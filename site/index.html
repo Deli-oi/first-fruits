@@ -537,18 +537,41 @@ function speechChunks(list){
       cur+=sn});
     if(cur.trim())r.push(cur.trim())});
   return r}
+/* Read to me uses the same voice as Jarvis (Fish, voice F1), made by the server from the stored
+   issue and kept for the day, so only the first tap of a day spends voice credits. The phone's own
+   voice is only the fallback when the server's voice cannot be reached, so the issue can still be
+   read aloud on a bad connection. */
+let readAud=null;
 function paintRead(){
-  document.querySelectorAll('[data-read]').forEach(b=>{b.textContent=readState?'Stop reading':'Read to me'})}
+  document.querySelectorAll('[data-read]').forEach(b=>{
+    b.textContent=readState==='loading'?'Preparing the voice…':readState?'Stop reading':'Read to me';
+    b.setAttribute('aria-busy',readState==='loading')})}
 function stopRead(){
   readRun++;                                     // late events from the cancelled run must not touch the next one
+  try{if(readAud){readAud.pause();readAud=null}}catch(e){}
   try{speechSynthesis.cancel()}catch(e){}
   readState='';paintRead()}
-function readAloud(){
+async function readAloud(){
   if(readState){stopRead();return}
-  if(!('speechSynthesis' in window))return;
+  const run=++readRun;
+  if(live){
+    readState='loading';paintRead();
+    try{
+      const b=await api('/issue/speak',null,180000).then(r=>r.blob());
+      if(run!==readRun)return;                   // stopped while it was being made
+      const a=new Audio(URL.createObjectURL(b));
+      a.onended=()=>{if(run===readRun){readAud=null;readState='';paintRead()}};
+      await a.play();
+      if(run!==readRun){a.pause();return}
+      readAud=a;readState='playing';paintRead();return;
+    }catch(e){if(run!==readRun)return;readState=''}
+  }
+  deviceRead(run);
+}
+function deviceRead(run){
+  if(!('speechSynthesis' in window)){readState='';paintRead();return}
   const parts=speechChunks(issueSpeech());
   if(!parts.length)return;
-  const run=++readRun;
   try{
     speechSynthesis.cancel();
     readState='playing';
@@ -696,7 +719,7 @@ function issue(){
     +(x.svg?`<figure class="fig">${sanitizeSvg(x.svg)}</figure>`:'')
     +x.body.map(p=>`<p>${withMath(p)}</p>`).join('')).join('<hr class="rule">');
   return bar()+`<div class="wrap note"><p class="kind">Morning issue</p><h1 style="font-size:30px">${esc(DATA.date)}</h1>
-  ${'speechSynthesis' in window?`<button type="button" class="cta ghost" data-read onclick="readAloud()">${readState?'Stop reading':'Read to me'}</button>`
+  ${live||'speechSynthesis' in window?`<button type="button" class="cta ghost" data-read onclick="readAloud()">${readState==='loading'?'Preparing the voice…':readState?'Stop reading':'Read to me'}</button>`
     :`<p class="sub">This browser cannot read aloud.</p>`}
   <div class="prog"><i id="pg"></i></div><p class="kind" style="margin-top:7px">Reading time runs at 60&times; in this preview</p>
   <h3>${esc(DATA.readings.cite)}</h3><p>${withMath(DATA.readings.gist)}</p>

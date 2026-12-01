@@ -97,7 +97,32 @@ async def main() -> int:
           speechSynthesis.speak = u => window.__said.push(u.text);
           speechSynthesis.cancel = () => { window.__cancels++; }; }""")
         check("Read to me is on the issue", await pg.locator("[data-read]").inner_text() == "Read to me")
+
+        # Read to me uses the server's voice (the same Fish voice as Jarvis). Serve a tiny stand-in
+        # for the audio and stub playback, then check the request, the button and stopping.
+        asked = []
+        async def serve_voice(route):
+            asked.append(route.request.url)
+            await route.fulfill(status=200, content_type="audio/mpeg", body=bytes.fromhex("fffb10c4") + bytes(100))
+        await pg.route("**/issue/speak", serve_voice)
+        await pg.evaluate("""() => { window.__played = 0; window.__paused = 0;
+          HTMLMediaElement.prototype.play = function(){ window.__played++; return Promise.resolve(); };
+          HTMLMediaElement.prototype.pause = function(){ window.__paused++; }; }""")
         await pg.click("[data-read]")
+        await pg.wait_for_timeout(600)
+        check("Read to me asks the server for the voice", len(asked) == 1, str(asked))
+        check("it plays that audio", await pg.evaluate("window.__played") == 1)
+        check("the phone's own voice stays silent", await pg.evaluate("window.__said.length") == 0)
+        check("the button becomes Stop reading (server voice)", await pg.locator("[data-read]").inner_text() == "Stop reading")
+        await pg.click("[data-read]")
+        check("tapping again stops the audio", await pg.evaluate("window.__paused") >= 1
+              and await pg.locator("[data-read]").inner_text() == "Read to me")
+        await pg.unroute("**/issue/speak")
+
+        # If the server's voice cannot be reached, the phone's own voice reads it instead.
+        await pg.route("**/issue/speak", lambda route: route.abort())
+        await pg.click("[data-read]")
+        await pg.wait_for_timeout(800)
         said = await pg.evaluate("window.__said")
         check("it speaks the readings and the article", len(said) > 3 and any("Antikythera" in t for t in said), str(said[:3]))
         check("no piece is too long for iOS", all(len(t) < 400 for t in said), str(max(map(len, said))))

@@ -16,6 +16,7 @@ from .daylog import day_log_markdown
 from .db import close_client, ensure_indexes, get_db
 from .fruits.routes import router as fruits_router
 from .llm import fish_speech
+from .speech import issue_text, read_aloud
 from .models import (
     GateResponse,
     Issue,
@@ -382,6 +383,16 @@ async def readings_today(store: Store = Depends(get_store)) -> dict:
 async def issue_archive(store: Store = Depends(get_store)) -> list[dict]:
     """Every issue ever written, newest first. Nothing is ever deleted."""
     return await store.list_issue_dates()
+
+
+@app.get("/issue/speak", dependencies=auth)
+async def issue_speak(store: Store = Depends(get_store)) -> StreamingResponse:
+    """Read to me: today's whole issue in the same voice as Jarvis. Spends voice credits only the
+    first time each day; the finished audio is kept, so later taps are free."""
+    issue = await store.get_issue(today())
+    if issue is None:
+        raise HTTPException(status_code=404, detail="issue not built yet")
+    return StreamingResponse(read_aloud(issue_text(issue), fish_speech), media_type="audio/mpeg")
 
 
 @app.get("/issue/{day}", dependencies=auth)
