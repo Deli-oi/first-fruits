@@ -1,3 +1,4 @@
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
@@ -82,10 +83,18 @@ async def lifespan(app: FastAPI):
     cfg = get_settings()
     if cfg.api_token == "change-me" and not cfg.debug:
         raise RuntimeError("Set API_TOKEN to a real secret (or DEBUG=true for local dev).")
+    from .fruits.routes import fruit_store
+    from .fruits.users import bootstrap_owner
+
+    if cfg.store != "memory":
+        await ensure_indexes(get_db())
+    status = await bootstrap_owner(
+        fruit_store(), cfg.default_user_id, cfg.owner_email, cfg.owner_password, cfg.owner_name
+    )
+    logging.getLogger("uvicorn.error").info("%s", status)
     if cfg.store == "memory":  # local dev: no Atlas, no scheduler
         yield
         return
-    await ensure_indexes(get_db())
     scheduler = make_scheduler()
     scheduler.start()
     try:

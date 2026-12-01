@@ -41,13 +41,11 @@ People sign in with an email and a password. The page served by the backend show
 window that has no sign-in, and it opens a cookie (`ff_session`, HttpOnly, SameSite=Lax, Secure on https)
 that lasts 30 days. Only a hash of the cookie is stored, and passwords are stored as scrypt hashes.
 
-- **The owner** keeps the old `/go/<API_TOKEN>` link, so nobody is locked out. To sign in with a password as
-  well, set one once, from a terminal that has the token (the token is not shown here):
-
-      curl -X POST https://<host>/admin/owner -H "Authorization: Bearer $API_TOKEN" \
-        -H "Content-Type: application/json" \
-        -d '{"email":"you@example.com","password":"a long passphrase","name":"Eli"}'
-
+- **The owner** signs in from two Railway variables, like every other setting: `OWNER_EMAIL` and
+  `OWNER_PASSWORD` (10 or more characters), and optionally `OWNER_NAME`. The server applies them at every
+  start. Changing the password variable and redeploying changes the password and ends older sign-ins.
+  A bad value is reported in the log and ignored; it never stops the app. The old `/go/<API_TOKEN>` link
+  still works too, so nobody is locked out.
 - **Another person** is created by the owner: `POST /admin/users` with `user_id`, `name`, `email` and a first
   `password` (10 or more characters). They can change it from Account. They see only the Fruits screen. Their
   fruits, briefing and connections are theirs alone, and the owner's issue, quiz, tasks and voices answer them

@@ -127,3 +127,32 @@ async def session_user(store: FruitStore, token: str) -> dict | None:
     if row is None:
         await store.delete_session(h)
     return row
+
+
+async def bootstrap_owner(store: FruitStore, user_id: str, email: str, password: str, name: str = "") -> str:
+    """Make the owner's sign-in match the OWNER_EMAIL and OWNER_PASSWORD variables on the server.
+
+    Runs at every start. It changes nothing when they already match, so a restart does not sign the
+    owner out, and it applies a new value when a variable is changed. A bad value is reported, not
+    raised, so a typo in a variable can never stop the app starting. Returns a short status for the log.
+    The password is never logged.
+    """
+    if not email and not password:
+        return "owner sign-in not configured"
+    if not (email and password):
+        return "owner sign-in needs both OWNER_EMAIL and OWNER_PASSWORD"
+    try:
+        e = normalize_email(email)
+    except UserError as exc:
+        return f"OWNER_EMAIL not used: {exc}"
+    row = await store.get_user(user_id)
+    if (
+        row and row.get("email") == e and row.get("is_admin") is True
+        and row.get("password_hash") and verify_password(password, row["password_hash"])
+    ):
+        return "owner sign-in already up to date"
+    try:
+        await set_credentials(store, user_id, e, password, is_admin=True, name=name or None)
+    except UserError as exc:
+        return f"OWNER_PASSWORD not used: {exc}"
+    return "owner sign-in set from the variables"

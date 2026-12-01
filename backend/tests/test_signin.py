@@ -253,3 +253,60 @@ def test_many_wrong_emails_from_one_address_do_not_lock_a_real_account(client):
     for n in range(8):  # different accounts, one address: below the address ceiling
         other.post("/auth/login", json={"email": f"nobody{n}@example.com", "password": "wrong wrong 1"})
     assert other.post("/auth/login", json={"email": "sam@example.com", "password": PW}).status_code == 200
+
+
+# the owner's sign-in comes from Railway variables ----------------------------------------------
+
+
+def test_the_owner_signs_in_with_the_variables_set_at_startup(monkeypatch):
+    s = main.get_settings()
+    for k, v in {
+        "store": "memory", "api_token": "owner-token", "default_user_id": "eli", "debug": True,
+        "owner_email": "Eli@Example.com", "owner_password": PW, "owner_name": "Eli",
+    }.items():
+        monkeypatch.setattr(s, k, v)
+    monkeypatch.setattr(fr, "_memory", InMemoryFruitStore())
+    monkeypatch.setattr(fr, "_limiter", FailureLimiter(max_failures=5, limits={"ip": 20}))
+    with TestClient(main.app) as c:  # entering the client runs the app's startup
+        r = c.post("/auth/login", json={"email": "eli@example.com", "password": PW})
+        assert r.status_code == 200 and r.json()["is_admin"] is True and r.json()["name"] == "Eli"
+
+
+def test_bootstrap_changes_nothing_when_already_current_and_updates_when_a_variable_changes():
+    from app.fruits.users import bootstrap_owner
+
+    store = InMemoryFruitStore()
+    assert run(bootstrap_owner(store, "eli", "eli@example.com", PW)) == "owner sign-in set from the variables"
+    run(store.put_session("h", {"user_id": "eli", "expires_at": datetime.now(timezone.utc) + timedelta(days=1)}))
+    assert run(bootstrap_owner(store, "eli", "eli@example.com", PW)) == "owner sign-in already up to date"
+    assert "h" in store.sessions  # a restart does not sign the owner out
+    assert run(bootstrap_owner(store, "eli", "eli@example.com", "a different long phrase 4")).endswith("variables")
+    assert store.sessions == {}  # a changed password does
+    assert run(authenticate_for(store, "eli@example.com", "a different long phrase 4")) is not None
+    assert run(authenticate_for(store, "eli@example.com", PW)) is None
+
+
+def authenticate_for(store, email, password):
+    from app.fruits.users import authenticate
+
+    return authenticate(store, email, password)
+
+
+def test_bad_owner_variables_are_reported_and_never_stop_the_app():
+    from app.fruits.users import bootstrap_owner
+
+    store = InMemoryFruitStore()
+    assert run(bootstrap_owner(store, "eli", "", "")) == "owner sign-in not configured"
+    assert "needs both" in run(bootstrap_owner(store, "eli", "eli@example.com", ""))
+    assert "OWNER_EMAIL not used" in run(bootstrap_owner(store, "eli", "not-an-email", PW))
+    msg = run(bootstrap_owner(store, "eli", "eli@example.com", "short"))
+    assert "OWNER_PASSWORD not used" in msg and "short" not in msg
+    assert store.users == {}
+
+
+def test_two_accounts_cannot_share_the_owners_email():
+    from app.fruits.users import bootstrap_owner, set_credentials
+
+    store = InMemoryFruitStore()
+    run(set_credentials(store, "sam", "eli@example.com", PW))
+    assert "already in use" in run(bootstrap_owner(store, "eli", "eli@example.com", PW))
