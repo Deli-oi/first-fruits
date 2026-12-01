@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     ics_url: str = ""  # Google Calendar "secret address in iCal format"
     gmail_user: str = ""
     gmail_app_password: str = ""  # a Google app password, not the account password
+    fruits_dir: str = "app/fruits/manifests"  # folder of fruit manifests (YAML), relative to the backend folder
+    fruit_text_max_chars: int = 4000  # one fruit's output is cut to this so no fruit floods the prompt
 
 
 @lru_cache

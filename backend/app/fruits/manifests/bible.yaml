@@ -1,0 +1,13 @@
+# The Bible fruit. A script fetches the day's Mass reading; the issue writer adds the blurb.
+# The handler that fetches it is not wired in yet (iteration 2).
+name: bible
+description: Today's Mass readings from the USCCB feed.
+user_id: eli
+mode: read
+tools:
+  - name: fetch_readings
+    description: Fetch today's readings.
+    read_only: true
+ask: >-
+  Show the readings as written. Then add a short blurb, two or three sentences, on how to apply
+  the Gospel to today, using what is on my calendar. Label the blurb as AI-written.
