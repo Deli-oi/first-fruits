@@ -14,6 +14,7 @@ from .briefing import build_briefing
 from .config import get_settings
 from .daylog import day_log_markdown
 from .db import close_client, ensure_indexes, get_db
+from .fruits.store import InMemoryFruitStore, MongoFruitStore
 from .llm import fish_speech
 from .models import (
     GateResponse,
@@ -53,6 +54,7 @@ def require_token(authorization: str = Header(default=""), wk_auth: str = Cookie
 
 
 _memory = InMemoryStore()
+_memory_fruits = InMemoryFruitStore()
 
 
 def get_store() -> Store:
@@ -139,6 +141,17 @@ def app_page() -> FileResponse:
     if not STATIC.exists():
         raise HTTPException(status_code=404, detail="the app page is not bundled in this build")
     return FileResponse(STATIC, media_type="text/html")
+
+
+@app.get("/fruits/today", dependencies=auth)
+async def fruits_today() -> dict:
+    """This user's briefing for today: one section per fruit, plus what was skipped and why."""
+    cfg = get_settings()
+    store = _memory_fruits if cfg.store == "memory" else MongoFruitStore(get_db())
+    doc = await store.get_briefing(cfg.default_user_id, today())
+    if doc is None:
+        raise HTTPException(status_code=404, detail="no briefing for today yet")
+    return doc
 
 
 @app.get("/health")

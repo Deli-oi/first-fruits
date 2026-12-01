@@ -89,6 +89,36 @@ async def cache_readings() -> None:
         return  # the automation falls back to the citation it can verify
 
 
+async def build_fruit_briefings() -> None:
+    """05:40 job: every user's read fruits, composed by Gemini when a key is set, saved to Atlas.
+
+    Additive: it writes its own collection and never touches the issue the Claude-account
+    automation writes at 05:37.
+    """
+    from pathlib import Path
+
+    from .fruits import load_manifests
+    from .fruits.briefing import build_briefing
+    from .fruits.registry import build_handlers
+    from .fruits.store import MongoFruitStore
+    from .gemini import gemini_complete
+    from .main import today  # local import avoids a cycle
+    from .sources.usccb import fetch_sections
+
+    s = get_settings()
+    db = get_db()
+    store = MongoStore(db)
+    loaded = load_manifests(Path(s.fruits_dir))
+    handlers = build_handlers(today, store.get_readings, fetch_sections)
+    complete = gemini_complete if s.gemini_api_key else None
+    day = today()
+    for user_id in sorted({m.user_id for m in loaded.manifests}):
+        await build_briefing(
+            user_id, day, loaded.manifests, handlers, complete, MongoFruitStore(db),
+            max_chars=s.fruit_text_max_chars,
+        )
+
+
 def make_scheduler() -> AsyncIOScheduler:
     s = get_settings()
     store = MongoDBJobStore(
@@ -116,6 +146,9 @@ def make_scheduler() -> AsyncIOScheduler:
     )
     scheduler.add_job(
         cache_readings, "cron", hour=5, minute=25, id="cache_readings_retry", replace_existing=True
+    )
+    scheduler.add_job(
+        build_fruit_briefings, "cron", hour=5, minute=40, id="fruit_briefings", replace_existing=True
     )
     # 22:20, deliberately before the Claude-account automation at 22:27: this job contributes
     # the sources that need credentials (GitHub), and the automation, running last, sees those

@@ -12,7 +12,9 @@ import pkgutil
 import app
 from app.schedule import make_scheduler
 
-EXPECTED_JOBS = {"daily_issue", "evening_check", "cache_readings", "cache_readings_retry"}
+EXPECTED_JOBS = {
+    "daily_issue", "evening_check", "cache_readings", "cache_readings_retry", "fruit_briefings",
+}
 
 
 def test_the_scheduler_builds_and_every_job_resolves():

@@ -33,6 +33,11 @@ class Settings(BaseSettings):
     ics_url: str = ""  # Google Calendar "secret address in iCal format"
     gmail_user: str = ""
     gmail_app_password: str = ""  # a Google app password, not the account password
+    gemini_api_key: str = ""  # paid-tier key for real users; the free tier trains on inputs
+    gemini_model: str = "gemini-3.6-flash"  # pin an explicit id; floating aliases get rerouted
+    gemini_fallback_model: str = "gemini-3.5-flash-lite"
+    gemini_retries: int = 3  # per model, with backoff, on 429 and 5xx
+    default_user_id: str = "eli"  # the user the single API token belongs to, until accounts exist
     fruits_dir: str = "app/fruits/manifests"  # folder of fruit manifests (YAML), relative to the backend folder
     fruit_text_max_chars: int = 4000  # one fruit's output is cut to this so no fruit floods the prompt
 
