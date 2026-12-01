@@ -24,7 +24,7 @@ async def main():
         await pg.goto("http://localhost:8765/")
         await pg.wait_for_timeout(2500)
         txt = await pg.inner_text("#app")
-        check("unauthenticated window is told, not faked", "Not showing live data" in txt or "Token refused" in txt, txt[:160])
+        check("unauthenticated window is told, not faked", "Not showing live data" in txt or "Token refused" in txt or "Sign in" in txt, txt[:160])
 
         # the one link
         await pg.goto("http://localhost:8765/go/testtok")

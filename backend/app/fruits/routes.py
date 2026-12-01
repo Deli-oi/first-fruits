@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Cookie, Depends, Header, HTTPException
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
@@ -22,14 +22,21 @@ from ..db import get_db
 from . import google_oauth
 from .connections import ConnectionError_, ConnectionVault
 from .netguard import UnsafeUrl, assert_public_https
+from .passwords import MAX_LENGTH, verify_password
+from .ratelimit import FailureLimiter
 from .store import FruitStore, InMemoryFruitStore, MongoFruitStore
 from .templates import UnknownTemplate, catalog, instantiate
-from .users import UserError, create_user, hash_token, rotate_token
+from .users import (
+    UserError, authenticate, create_user, hash_token, rotate_token, session_user, set_credentials,
+    start_session,
+)
 
 router = APIRouter()
 _memory = InMemoryFruitStore()
-COOKIE = "wk_auth"
+COOKIE = "wk_auth"  # the owner's link cookie, set by /go/<token>
+SESSION = "ff_session"  # the sign-in cookie
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_limiter = FailureLimiter(max_failures=5, limits={"ip": 20})  # per account 5, per address 20
 
 
 def fruit_store() -> FruitStore:
@@ -46,25 +53,124 @@ class Principal:
     is_admin: bool
 
 
+def same_secret(a: str, b: str) -> bool:
+    """Constant-time compare that does not raise on non-ASCII text."""
+    return secrets.compare_digest(a.encode(), b.encode())
+
+
+async def session_principal(token: str) -> Principal | None:
+    row = await session_user(fruit_store(), token)
+    return Principal(row["user_id"], bool(row.get("is_admin"))) if row else None
+
+
 async def current_user(
-    authorization: str = Header(default=""), wk_auth: str = Cookie(default="")
+    authorization: str = Header(default=""),
+    wk_auth: str = Cookie(default=""),
+    ff_session: str = Cookie(default=""),
 ) -> Principal:
+    """Who is calling: the owner's token or link cookie, a person's own token, or a signed-in session."""
     cfg = get_settings()
     bearer = authorization[7:] if authorization.startswith("Bearer ") else ""
     token = bearer or wk_auth
-    if token and secrets.compare_digest(token, cfg.api_token):
+    if token and same_secret(token, cfg.api_token):
         return Principal(cfg.default_user_id, True)
     if token:
         row = await fruit_store().find_user_by_token_hash(hash_token(token))
         if row:
             return Principal(row["user_id"], False)
-    raise HTTPException(status_code=401, detail="bad token")
+    who = await session_principal(ff_session)
+    if who:
+        return who
+    raise HTTPException(status_code=401, detail="not signed in")
 
 
 async def admin_only(who: Principal = Depends(current_user)) -> Principal:
     if not who.is_admin:
         raise HTTPException(status_code=403, detail="admin only")
     return who
+
+
+# sign in --------------------------------------------------------------------------------------
+
+
+class Login(BaseModel):
+    email: str = Field(max_length=320)
+    password: str = Field(max_length=MAX_LENGTH)
+
+
+def _client_ip(request: Request) -> str:
+    fwd = request.headers.get("x-forwarded-for", "")
+    return (fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "")) or "?"
+
+
+def _secure(request: Request) -> bool:
+    return request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "") == "https"
+
+
+def _set_session_cookie(response: Response, request: Request, token: str) -> None:
+    response.set_cookie(
+        SESSION, token, max_age=60 * 60 * 24 * get_settings().session_days,
+        httponly=True, samesite="lax", secure=_secure(request), path="/",
+    )
+
+
+@router.post("/auth/login")
+async def login(body: Login, request: Request, response: Response) -> dict:
+    """Sign in with an email and password. Wrong guesses are counted, and too many are refused."""
+    email_key = f"email:{body.email.strip().lower()}"
+    keys = (email_key, f"ip:{_client_ip(request)}")
+    if _limiter.blocked(*keys):
+        raise HTTPException(status_code=429, detail="too many tries; wait a few minutes")
+    store = fruit_store()
+    row = await authenticate(store, body.email, body.password)
+    if row is None:
+        _limiter.fail(*keys)
+        raise HTTPException(status_code=401, detail="that email and password do not match")
+    _limiter.clear(email_key)
+    token = await start_session(store, row["user_id"], get_settings().session_days)
+    _set_session_cookie(response, request, token)
+    return {"user_id": row["user_id"], "name": row.get("name", ""), "is_admin": bool(row.get("is_admin"))}
+
+
+@router.post("/auth/logout")
+async def logout(response: Response, ff_session: str = Cookie(default="")) -> dict:
+    if ff_session:
+        await fruit_store().delete_session(hash_token(ff_session))
+    response.delete_cookie(SESSION, path="/")
+    return {"ok": True}
+
+
+@router.get("/auth/me")
+async def me(who: Principal = Depends(current_user), ff_session: str = Cookie(default="")) -> dict:
+    row = await fruit_store().get_user(who.user_id) or {}
+    return {
+        "user_id": who.user_id, "name": row.get("name", ""), "email": row.get("email", ""),
+        "is_admin": who.is_admin, "has_password": bool(row.get("password_hash")),
+        "by_password": await session_principal(ff_session) is not None,  # false for the owner's link or token
+    }
+
+
+class PasswordChange(BaseModel):
+    current: str = Field(max_length=MAX_LENGTH)
+    new: str = Field(max_length=MAX_LENGTH)
+
+
+@router.post("/auth/password")
+async def change_password(
+    body: PasswordChange, response: Response, request: Request, who: Principal = Depends(current_user)
+) -> dict:
+    """Change your own password. Every older sign-in of yours ends; this window gets a fresh one."""
+    store = fruit_store()
+    row = await store.get_user(who.user_id)
+    if not row or not row.get("password_hash") or not verify_password(body.current, row["password_hash"]):
+        raise HTTPException(status_code=401, detail="the current password is not right")
+    try:
+        await set_credentials(store, who.user_id, row["email"], body.new)
+    except UserError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    token = await start_session(store, who.user_id, get_settings().session_days)
+    _set_session_cookie(response, request, token)
+    return {"ok": True}
 
 
 def _vault() -> ConnectionVault:
@@ -214,15 +320,43 @@ async def my_connections(who: Principal = Depends(current_user)) -> list[str]:
 class NewUser(BaseModel):
     user_id: str = Field(max_length=40)
     name: str = Field(default="", max_length=80)
+    email: str = Field(default="", max_length=320)
+    password: str = Field(default="", max_length=MAX_LENGTH)  # a first password; they can change it
 
 
 @router.post("/admin/users")
 async def admin_create_user(body: NewUser, _: Principal = Depends(admin_only)) -> dict:
+    if bool(body.email) != bool(body.password):
+        raise HTTPException(status_code=422, detail="give an email and a password together, or neither")
+    store = fruit_store()
     try:
-        token = await create_user(fruit_store(), body.user_id, body.name)
+        token = await create_user(store, body.user_id, body.name)
+        if body.email:
+            await set_credentials(store, body.user_id, body.email, body.password, is_admin=False)
+    except UserError as exc:
+        if body.email and await store.get_user(body.user_id) and "already exists" not in str(exc):
+            await store.delete_user_row(body.user_id)  # do not leave a half-made account behind
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    note = "the token is shown once; the person signs in with the email and password"
+    return {"user_id": body.user_id, "token": token, "note": note}
+
+
+class OwnerLogin(BaseModel):
+    email: str = Field(max_length=320)
+    password: str = Field(max_length=MAX_LENGTH)
+    name: str = Field(default="", max_length=80)
+
+
+@router.post("/admin/owner")
+async def admin_set_owner_login(body: OwnerLogin, who: Principal = Depends(admin_only)) -> dict:
+    """Give the owner account an email and password, so the owner can sign in like anyone else."""
+    try:
+        await set_credentials(
+            fruit_store(), who.user_id, body.email, body.password, is_admin=True, name=body.name or None
+        )
     except UserError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return {"user_id": body.user_id, "token": token, "note": "shown once; store it with the person"}
+    return {"ok": True, "user_id": who.user_id}
 
 
 @router.get("/admin/users")

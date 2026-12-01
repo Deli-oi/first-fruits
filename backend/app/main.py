@@ -1,4 +1,3 @@
-import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
@@ -15,6 +14,7 @@ from .config import get_settings
 from .daylog import day_log_markdown
 from .db import close_client, ensure_indexes, get_db
 from .fruits.routes import router as fruits_router
+from .fruits.routes import same_secret, session_principal
 from .llm import fish_speech
 from .speech import issue_text, read_aloud
 from .models import (
@@ -39,18 +39,28 @@ from .store import InMemoryStore, MongoStore, Store
 COOKIE = "wk_auth"
 
 
-def require_token(authorization: str = Header(default=""), wk_auth: str = Cookie(default="")) -> None:
-    """Either a bearer token or the cookie that /go/<token> sets.
+async def require_token(
+    authorization: str = Header(default=""),
+    wk_auth: str = Cookie(default=""),
+    ff_session: str = Cookie(default=""),
+) -> None:
+    """The owner's issue, quiz and tasks. The bearer token, the /go/<token> cookie, or a signed-in
+    owner session opens them. Anyone else signed in is refused, not shown the owner's data.
 
     The cookie exists so the app served from this host needs no setting up: open the link once
     in a window and that window stays signed in. A Home Screen install has its own cookie jar,
     same as its own storage, so opening the link there does the same job.
 
-    compare_digest, not ==: a plain comparison leaks the token's length and prefix by timing.
+    Constant-time compares: a plain comparison leaks the token's length and prefix by timing.
     """
     token = get_settings().api_token
-    if secrets.compare_digest(wk_auth, token) or secrets.compare_digest(authorization, f"Bearer {token}"):
+    if same_secret(wk_auth, token) or same_secret(authorization, f"Bearer {token}"):
         return
+    who = await session_principal(ff_session)
+    if who is not None:
+        if who.is_admin:
+            return
+        raise HTTPException(status_code=403, detail="this account has no access to the owner's issue")
     raise HTTPException(status_code=401, detail="bad token")
 
 
@@ -122,7 +132,7 @@ def sign_in(key: str, request: Request) -> RedirectResponse:
     Whoever holds this link holds the data, exactly like the bearer token it carries, so it is
     a bookmark and not something to post anywhere.
     """
-    if not secrets.compare_digest(key, get_settings().api_token):
+    if not same_secret(key, get_settings().api_token):
         raise HTTPException(status_code=404, detail="not found")
     r = RedirectResponse("/", status_code=303)
     r.set_cookie(

@@ -33,6 +33,12 @@ class FruitStore(Protocol):
     async def list_configs(self, user_id: str) -> list[dict]: ...
     async def delete_config(self, user_id: str, name: str) -> None: ...
     async def delete_user_data(self, user_id: str) -> None: ...
+    # Sign-in sessions. Only a hash of the cookie value is stored.
+    async def find_user_by_email(self, email: str) -> dict | None: ...
+    async def put_session(self, token_hash: str, doc: dict) -> None: ...
+    async def get_session(self, token_hash: str) -> dict | None: ...
+    async def delete_session(self, token_hash: str) -> None: ...
+    async def delete_user_sessions(self, user_id: str, keep: str = "") -> None: ...
     # Short-lived OAuth sign-in state: binds a callback to the user and PKCE verifier that began it.
     async def put_oauth_state(self, state: str, doc: dict) -> None: ...
     async def pop_oauth_state(self, state: str) -> dict | None: ...
@@ -47,6 +53,7 @@ class MongoFruitStore:
         self.states = db.fruit_oauth_state
         self.users = db.fruit_users
         self.configs = db.fruit_configs
+        self.sessions = db.fruit_sessions
 
     async def save_briefing(self, user_id: str, day: str, doc: dict) -> None:
         await self.briefings.update_one(
@@ -120,7 +127,23 @@ class MongoFruitStore:
     async def delete_user_data(self, user_id: str) -> None:
         await self.configs.delete_many({"user_id": user_id})
         await self.briefings.delete_many({"user_id": user_id})
+        await self.sessions.delete_many({"user_id": user_id})
         # The access log is kept: it holds who, what and when, never a secret or content.
+
+    async def find_user_by_email(self, email: str) -> dict | None:
+        return await self.users.find_one({"email": email}, {"_id": 0})
+
+    async def put_session(self, token_hash: str, doc: dict) -> None:
+        await self.sessions.update_one({"token_hash": token_hash}, {"$set": doc}, upsert=True)
+
+    async def get_session(self, token_hash: str) -> dict | None:
+        return await self.sessions.find_one({"token_hash": token_hash}, {"_id": 0})
+
+    async def delete_session(self, token_hash: str) -> None:
+        await self.sessions.delete_one({"token_hash": token_hash})
+
+    async def delete_user_sessions(self, user_id: str, keep: str = "") -> None:
+        await self.sessions.delete_many({"user_id": user_id, "token_hash": {"$ne": keep}})
 
     async def put_oauth_state(self, state: str, doc: dict) -> None:
         await self.states.update_one({"state": state}, {"$set": doc}, upsert=True)
@@ -139,6 +162,7 @@ class InMemoryFruitStore:
         self.states: dict[str, dict] = {}
         self.users: dict[str, dict] = {}
         self.configs: dict[tuple[str, str], dict] = {}
+        self.sessions: dict[str, dict] = {}
 
     async def save_briefing(self, user_id: str, day: str, doc: dict) -> None:
         self.briefings[(user_id, day)] = {**doc, "user_id": user_id, "date": day}
@@ -207,3 +231,19 @@ class InMemoryFruitStore:
     async def delete_user_data(self, user_id: str) -> None:
         self.configs = {k: v for k, v in self.configs.items() if k[0] != user_id}
         self.briefings = {k: v for k, v in self.briefings.items() if k[0] != user_id}
+        self.sessions = {h: v for h, v in self.sessions.items() if v["user_id"] != user_id}
+
+    async def find_user_by_email(self, email: str) -> dict | None:
+        return next((u for u in self.users.values() if u.get("email") == email), None)
+
+    async def put_session(self, token_hash: str, doc: dict) -> None:
+        self.sessions[token_hash] = {**doc, "token_hash": token_hash}
+
+    async def get_session(self, token_hash: str) -> dict | None:
+        return self.sessions.get(token_hash)
+
+    async def delete_session(self, token_hash: str) -> None:
+        self.sessions.pop(token_hash, None)
+
+    async def delete_user_sessions(self, user_id: str, keep: str = "") -> None:
+        self.sessions = {h: v for h, v in self.sessions.items() if v["user_id"] != user_id or h == keep}

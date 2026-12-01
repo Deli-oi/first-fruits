@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     google_client_id: str = ""  # from your Google Cloud OAuth client; needed to connect Google Calendar
     google_client_secret: str = ""
     google_redirect_uri: str = ""  # https://<host>/connect/google/callback, registered in Google Cloud
+    session_days: int = 30  # how long a sign-in lasts without signing in again
     default_user_id: str = "eli"  # the user the single API token belongs to, until accounts exist
     fruits_dir: str = "app/fruits/manifests"  # folder of fruit manifests (YAML), relative to the backend folder
     fruit_text_max_chars: int = 4000  # one fruit's output is cut to this so no fruit floods the prompt

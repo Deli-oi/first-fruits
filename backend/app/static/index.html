@@ -610,6 +610,7 @@ async function speak(){
   deviceVoice();
 }
 function home(){
+  if(SAME&&ME&&!ME.is_admin)return homeSimple();
   const ev=DATA.events||[],mail=DATA.mail||[],files=DATA.files||[],evening=DATA.evening||[];
   const left=evening.filter(x=>!x.done).length;
   const trailing=`<button type="button" onclick="go('settings')" aria-label="Settings. Content is ${esc(DATA.mode||'Sample')}."><span class="state">${esc(DATA.mode||'Sample')}</span>&nbsp;Settings</button>`;
@@ -933,13 +934,14 @@ const localTime=iso=>{try{return new Intl.DateTimeFormat(undefined,{hour:'numeri
 
 /* ---- settings ---- */
 function settings(){
+  if(SAME&&ME&&!ME.is_admin)return bar('home')+`<div class="wrap note"><h1>Account</h1>${accountBlock()}</div>`;
   if(SAME)return bar('home')+`<div class="wrap note"><h1>Settings</h1>
     <p class="sub">This copy is served by your own server, so there is nothing to connect.
     Your data is on the same address as the app.</p>
     <h2>Checks</h2><ul class="checks">${checks.length
       ?checks.map(x=>`<li class="${x.k}"><span class="m" aria-hidden="true">${{ok:'\u2713',warn:'!',bad:'\u2715'}[x.k]}</span><div><div>${esc(x.n)}</div>${x.d?`<div class="d">${esc(x.d)}</div>`:''}</div></li>`).join('')
       :'<li class="ok"><span class="m" aria-hidden="true">\u2713</span><div>Loaded from your server.</div></li>'}</ul>
-    <button type="button" class="cta ghost" onclick="boot()">Reload</button></div>`;
+    <button type="button" class="cta ghost" onclick="boot()">Reload</button>${accountBlock()}</div>`;
   const d=getDraft(),c=CFG(),saved=!!c.url;
   const marks={ok:'✓',warn:'!',bad:'✕'};
   return bar('home')+`<div class="wrap note">
@@ -1109,13 +1111,99 @@ function fruits(){
   ${todayBlock}<h2>Your fruits</h2>${list||'<p class="empty">Nothing to show yet.</p>'}</div>`;
 }
 function render(){
-  const v={home,wake,issue,recall,review,today,evening,mail,files,jarvis,settings,archive,fruits,log:logView}[view];
-  const jot=view==='log'?'':'<button type="button" class="jot" onclick="go(\'log\')">Note</button>';
+  const v={home,wake,issue,recall,review,today,evening,mail,files,jarvis,settings,archive,fruits,login,log:logView}[view];
+  const jot=(view==='log'||view==='login'||(SAME&&ME&&!ME.is_admin))?'':'<button type="button" class="jot" onclick="go(\'log\')">Note</button>';
   $('#app').innerHTML=banner()+v()+jot;
   paintVoice();
 }
-async function boot(){readDone=false;unlocked=false;qi=0;answers=[];tries=0;result=null;rv=null;
-  fishPrefetched=false;fishPromise=null;voiceUrl='';stopSpeech();await loadLive();render()}
+/* Who is signed in. Only the copy the backend serves has accounts; the GitHub Pages copy still uses
+   its address and token. The owner's link cookie also counts as signed in, so nobody is locked out. */
+let ME=null,meErr='',loginMsg='',loginBusy=false,acctMsg='';
+async function loadMe(){
+  meErr='';
+  try{
+    const r=await fetch('/auth/me',{credentials:'same-origin'});
+    ME=r.ok?await r.json():null;
+    if(!r.ok&&r.status!==401)meErr='The server answered '+r.status+'.';
+  }catch(e){ME=null;meErr='Cannot reach the server.'}
+}
+const isOwner=()=>!SAME||!ME||ME.is_admin;
+async function boot(){
+  readDone=false;unlocked=false;qi=0;answers=[];tries=0;result=null;rv=null;
+  fishPrefetched=false;fishPromise=null;voiceUrl='';stopSpeech();
+  if(SAME){
+    await loadMe();
+    if(!ME){live=false;srcs={};liveErr='';view='login';render();return}
+    if(!ME.is_admin){
+      /* Another person's account: nothing of the owner's is fetched, and nothing of it is shown. */
+      live=true;srcs={};liveErr='';checks=[];
+      Object.assign(DATA,MOCK,{mode:'Live',date:fmtDate(new Date().toISOString().slice(0,10))});
+      view='fruits';render();await loadFruits();return;
+    }
+    if(view==='login')view='home';
+  }
+  await loadLive();render();
+}
+async function doLogin(){
+  if(loginBusy)return;
+  const email=frVal('li-email').trim(),password=frVal('li-pw');
+  if(!email||!password){loginMsg='Enter your email and password.';render();return}
+  loginBusy=true;loginMsg='';render();
+  try{
+    const r=await fetch('/auth/login',{method:'POST',credentials:'same-origin',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});
+    if(r.ok){loginBusy=false;view='home';await boot();return}
+    loginMsg=r.status===429?'Too many tries. Wait a few minutes and try again.'
+      :r.status===401?'That email and password do not match.':'The server answered '+r.status+'.';
+  }catch(e){loginMsg='Cannot reach the server.'}
+  loginBusy=false;render();
+}
+async function doLogout(){
+  try{await fetch('/auth/logout',{method:'POST',credentials:'same-origin'})}catch(e){}
+  ME=null;view='login';await boot();
+}
+async function doPassword(){
+  const cur=frVal('pw-cur'),nw=frVal('pw-new');
+  acctMsg='';
+  try{
+    const r=await fetch('/auth/password',{method:'POST',credentials:'same-origin',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({current:cur,new:nw})});
+    const j=await r.json().catch(()=>({}));
+    acctMsg=r.ok?'Password changed. Your other sign-ins have ended.'
+      :(r.status===401?'The current password is not right.':(j.detail||'That did not work.'));
+  }catch(e){acctMsg='Cannot reach the server.'}
+  render();
+}
+function login(){
+  return `<div class="wrap note"><h1>First Fruits</h1>
+  <p class="sub">Sign in to see your day.</p>
+  ${meErr?`<p class="err" role="alert">${esc(meErr)}</p>`:''}
+  ${loginMsg?`<p class="err" role="alert">${esc(loginMsg)}</p>`:''}
+  <form onsubmit="doLogin();return false" class="list">
+    <div class="field"><label for="li-email">Email</label>
+      <input id="li-email" name="email" type="email" inputmode="email" autocomplete="username"
+        autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next"></div>
+    <div class="field"><label for="li-pw">Password</label>
+      <input id="li-pw" name="password" type="password" autocomplete="current-password" enterkeyhint="go"></div>
+    <button type="submit" class="cta" ${loginBusy?'disabled aria-busy="true"':''}>${loginBusy?'Signing in\u2026':'Sign in'}</button>
+  </form></div>`}
+function accountBlock(){
+  if(!SAME||!ME)return '';
+  return `<h2>Account</h2><div class="list"><div class="field">
+    <p class="sub">${esc(ME.name||ME.email||ME.user_id)}${ME.email&&ME.name?', '+esc(ME.email):''}</p></div></div>
+  ${ME.has_password?`<div class="list"><div class="field"><label for="pw-cur">Current password</label>
+    <input id="pw-cur" type="password" autocomplete="current-password"></div>
+    <div class="field"><label for="pw-new">New password (10 or more characters)</label>
+    <input id="pw-new" type="password" autocomplete="new-password"></div></div>
+    ${acctMsg?`<p class="sub" role="status">${esc(acctMsg)}</p>`:''}
+    <button type="button" class="cta" onclick="doPassword()">Change password</button>`:''}
+  ${ME.by_password?`<button type="button" class="cta ghost" onclick="doLogout()">Sign out</button>`:''}`;
+}
+function homeSimple(){
+  return `<div class="bar"><span style="padding-left:8px">Folders</span><button type="button" onclick="go('settings')">Account</button></div>
+  <div class="wrap"><h1>First Fruits</h1><p class="sub">${esc(ME.name||ME.email||'')}</p>
+  <h2>Pinned</h2><div class="list">
+  <button type="button" class="row" onclick="openFruits()"><div class="t"><span>Fruits</span><small></small></div><div class="p">Your connected sources and today\u2019s briefing</div></button></div></div>`}
 boot();
 /* Registered last and failure is ignored: the app works without it, and a broken worker
    must never be the reason a morning does not load. */

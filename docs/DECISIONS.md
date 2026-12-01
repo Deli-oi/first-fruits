@@ -138,6 +138,14 @@ service for very busy and older people, so it is per user from the start.
   API's restricted scopes need a yearly security assessment (`reports/Multi user connector app
   risks.md`).
 
+## Accounts sign in with an email and password
+
+*1 December 2026.* Every account uses the owner's server keys (Gemini, Fish); connections belong to the
+account that made them. Sessions are random cookies whose hash is stored; passwords are scrypt. The owner's
+`/go/<API_TOKEN>` link stays, so a lost password never locks the owner out. The owner's issue, quiz and
+voices are not multi-tenant, so any account that is not the owner is refused them (403), and the app shows such
+an account only the Fruits screen. No sign-up page and no password-reset email yet: the owner makes accounts.
+
 ## The backend never calls Claude
 
 *28 November 2026. Superseded for fruits by the entry above.* No `ANTHROPIC_API_KEY`. Scheduled tasks on Eli's own Claude account do the

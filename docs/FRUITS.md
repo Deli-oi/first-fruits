@@ -35,11 +35,44 @@ says how its output is used. Design and reasons: `PLAN.md`, `docs/DECISIONS.md` 
 2. Add it to `registry.py` and a template to `templates.py`.
 3. Add a test with the source faked. Add it to `tests/test_startup.py` if it adds a route or job.
 
+## Accounts and signing in
+
+People sign in with an email and a password. The page served by the backend shows a sign-in form to any
+window that has no sign-in, and it opens a cookie (`ff_session`, HttpOnly, SameSite=Lax, Secure on https)
+that lasts 30 days. Only a hash of the cookie is stored, and passwords are stored as scrypt hashes.
+
+- **The owner** keeps the old `/go/<API_TOKEN>` link, so nobody is locked out. To sign in with a password as
+  well, set one once, from a terminal that has the token (the token is not shown here):
+
+      curl -X POST https://<host>/admin/owner -H "Authorization: Bearer $API_TOKEN" \
+        -H "Content-Type: application/json" \
+        -d '{"email":"you@example.com","password":"a long passphrase","name":"Eli"}'
+
+- **Another person** is created by the owner: `POST /admin/users` with `user_id`, `name`, `email` and a first
+  `password` (10 or more characters). They can change it from Account. They see only the Fruits screen. Their
+  fruits, briefing and connections are theirs alone, and the owner's issue, quiz, tasks and voices answer them
+  with 403.
+- **Too many wrong guesses:** 5 per email in 15 minutes locks that email, and 20 per address locks the address.
+  The count is in memory and resets on a restart.
+- **Changing a password** ends every other sign-in of that person. Deleting a person ends all of theirs and
+  destroys their connections' key.
+- Wrong email and wrong password give the same answer, and both take the same time to check.
+
+## One set of keys for everyone
+
+`GEMINI_API_KEY` and the Fish keys are server settings. Accounts never see or supply a key; they use the
+owner's. Where each is spent:
+
+- **Gemini:** only in the 05:40 briefing, one call per fruit that has an ask, plus one for the day note. A person
+  can hold at most the four catalog fruits, so at most five calls per person per morning.
+- **Fish (Jarvis, Read to me):** only on the owner's routes, which other accounts cannot reach.
+- There is no spending cap or per-person budget yet. Watch the Gemini dashboard as people are added.
+
 ## Running people
 
-The owner token (`API_TOKEN`) is the admin. `POST /admin/users` creates a person and returns their
-token once. They get only their own fruits, briefing and connections. `DELETE /admin/users/{id}`
-removes them and destroys their key.
+`GET /admin/users` lists people (never their hashes). `POST /admin/users/{id}/token` rotates a person's old
+API-style token, which still works as a bearer for scripts. `DELETE /admin/users/{id}` removes a person, their
+fruits, briefings and sessions, and destroys their key.
 
 ## Not done, or not checked
 
@@ -50,7 +83,8 @@ removes them and destroys their key.
 - **Google sign-in with real credentials**, **Gmail over IMAP with a real app password**, and **a real
   calendar link.** Each is tested with the network faked.
 - **Google verification.** More than 100 Google users needs brand verification for the Calendar scope.
-- **A setup screen for helpers.** Today the owner creates a person with the admin route and gives them the
-  token; there is no screen for that, and no per-person link like `/go/<token>`.
+- **A setup screen for helpers.** The owner creates a person with the admin route; there is no screen for it, no
+  password-reset email, and no self-service sign-up.
+- **Sign-in in front of the old routes is untested against the real Atlas store** (tested in memory and in a browser).
 - **Per-person tasks.** The day note uses the owner's task list only.
 - **Legal.** Privacy policy, terms, written authorization for setting up someone's accounts: needs a lawyer.
