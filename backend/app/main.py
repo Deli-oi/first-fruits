@@ -463,6 +463,22 @@ async def dev_seed(store: Store = Depends(get_store)) -> dict:
         await store.put_task(t)
     # Clear the day's recall attempts so the gate can be exercised repeatedly in a test run.
     getattr(store, "attempts", []).clear()
+    # A demo fruit briefing, labelled as demo data in the text itself so it cannot pass for real.
+    from .fruits.routes import _memory as fruit_memory
+
+    await fruit_memory.save_briefing(
+        cfg.default_user_id, day,
+        {
+            "sections": [
+                {"fruit": "bible", "text": "[DEMO DATA from /dev/seed]\nGospel (Mt 4:18-22)\nCome after me.",
+                 "ai_written": True, "note": ""},
+            ],
+            "skipped": [{"fruit": "gmail-imap", "reason": "CONNECTOR UNAVAILABLE: demo"}],
+            "refused": [],
+            "skip_note": "Skipped this morning: gmail-imap (CONNECTOR UNAVAILABLE: demo)",
+            "day_note": "[DEMO DATA] Reply to HR after the lab.",
+        },
+    )
     # Three earlier-day questions that are already due, so the review step has something to
     # show. Demo data in a dev-only route, like everything else seeded here.
     getattr(store, "cards", {}).clear()

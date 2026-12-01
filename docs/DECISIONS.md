@@ -107,9 +107,40 @@ Play. That was accepted in exchange for the audio being instant when he does.
 Implemented in `preview/template.html` under the comment of the same name, and covered by four
 checks in `scripts/e2e_ui.py`.
 
+## Fruits: the backend gets its own information, and may call Gemini
+
+*30 November 2026. This supersedes "The backend never calls Claude" and "No calendar link and no
+mail password" below, for fruits only. The issue and the 22:27 check still run the old way.*
+
+Eli's direction: use tools and APIs the backend calls itself, not Claude connectors. Claude
+connectors were a way to avoid paying for summaries while building, not the product, and a
+scheduled Claude run could not be relied on (reports of connector calls failing unattended through
+August 2026; see `reports/Fruit design unverified items.md`). The product is a personalized
+service for very busy and older people, so it is per user from the start.
+
+- A **fruit** is a per-user connector described by a manifest (`app/fruits/schema.py`). The
+  backend runs each person's fruits at 05:40 and saves a briefing (`fruit_briefings`). It never
+  touches the issue the Claude-account task writes at 05:37.
+- Summaries and the Bible blurb come from **Gemini** behind one `Completer` function
+  (`app/gemini.py`), with retry, backoff and a fallback model. Without `GEMINI_API_KEY` the briefing
+  holds raw fruit output and says so. A free-tier key must never be used for real users: the free
+  tier uses inputs to improve Google's products.
+- **Morning runs are read-only, enforced by the runner**, not by hints. A write fruit is refused,
+  logged and never called. A failing fruit becomes a recorded skip and the rest still run.
+- Credentials: a data key per person, wrapped by `TOKEN_ENC_KEY`; deleting a person destroys
+  their key, so a backup is unreadable. Every read is logged, and the log never holds a secret.
+- People pick fruits from a catalog (`app/fruits/templates.py`). A request can change only the
+  ask and the on/off switch; handler, mode and tools come from the template.
+- Calendar links must be public https and are never followed to another address, so a pasted
+  link cannot point the server at its own network. This checks the name once; a hostile DNS
+  server could still change the answer between the check and the fetch.
+- Gmail is read over IMAP with an app password, subjects only, for the first small group. The Gmail
+  API's restricted scopes need a yearly security assessment (`reports/Multi user connector app
+  risks.md`).
+
 ## The backend never calls Claude
 
-*28 November 2026.* No `ANTHROPIC_API_KEY`. Scheduled tasks on Eli's own Claude account do the
+*28 November 2026. Superseded for fruits by the entry above.* No `ANTHROPIC_API_KEY`. Scheduled tasks on Eli's own Claude account do the
 reading and writing, through his connectors, and put documents straight into Atlas; the backend
 only reads and grades. This was a cost decision and it shapes everything: the backend's own 6:00
 issue job returns immediately when no key is set. See `docs/AUTOMATION.md`.

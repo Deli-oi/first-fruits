@@ -1,6 +1,6 @@
 # Fruits: plan
 
-Status: Phase 1 (research, vision, ideation). Step 1 of 11 done. Nothing built yet.
+Status: Phase 2 (build) on 30 Nov 2026. Iterations 1 to 6 built and deployed; see "Build status" at the end.
 Working on `main` (single developer). Not coursework.
 
 ## 0. Decisions from Eli (30 Nov 2026) that supersede anything below
@@ -334,3 +334,26 @@ Scope flexes by MoSCoW; time does not.
 **Status:** Gate passed on 30 Nov. Section 0 changes the plan: it needs the revised iteration order in
 section 11 and three research items (Google verification, other people's data, LLM cost per user) before
 those parts are built. No implementation code has been written.
+
+## Build status (30 Nov 2026, end of the first build session)
+
+Deployed to Railway, with CI and the deployment itself checked each time (commits `b98a1bd`, `34103bf`,
+`8a424f0`, `44575a3`, and the Fruits screen after them).
+
+| Iteration | What | Evidence |
+|---|---|---|
+| 1 Manifest and runner | `app/fruits/schema.py`, `loader.py`, `runner.py`; write fruits refused, failures skipped | tests incl. guard injection; live |
+| 2 Bible fruit and blurb | USCCB handler, `app/gemini.py` (retry, fallback model), compose by ask, 05:40 job, `/fruits/today` | tests; a real run against the USCCB feed and the Gemini API produced an AI-written blurb; deployment logs show startup complete |
+| 3 Credentials | per-person envelope encryption, access log, delete destroys the key | tests incl. backup-unreadable; collections and indexes confirmed on Atlas |
+| 4 Calendar and Gmail fruits | Google Calendar (PKCE, read-only), private calendar link, Gmail subjects over IMAP | tests with the network faked; **not run against real accounts** |
+| 5 Day alignment | a short note on how open tasks fit the day | tests with a fake model |
+| 6 Accounts and setup | per-person tokens (hashed), catalog, per-person fruits, private-address guard, Fruits screen | tests; Fruits screen end to end in a browser (`scripts/e2e_fruits.py`), full UI suite passed locally |
+| 7 Harden and document | `docs/FRUITS.md`, `docs/DECISIONS.md` entry | this file |
+
+**Changed from the plan:** requirement S2 (no backend AI call) is withdrawn; `Needs approval` was never
+tested; Claude connectors are not used by fruits.
+
+**Not done or not verified** (also in `docs/FRUITS.md`): a real 05:40 morning on Railway; Google sign-in, IMAP and
+calendar links with real accounts; `GEMINI_API_KEY`, Google OAuth variables not set in Railway; the app's other
+screens still read the owner's issue only, so a person with their own token sees only the Fruits screen
+working; no per-person sign-in link; no helper setup screen; per-person tasks; Google verification; legal documents.

@@ -26,7 +26,9 @@ morning system for one person, Eli. It has five parts:
 5. A protected breakfast block and a 10:30 pm evening check that marks tasks done from evidence
    and acts on a day log Eli writes during the day.
 
-The design constraint that shapes everything: **the backend never calls an AI API.** All the
+**Update 30 Nov 2026 (later that day):** fruits changed this for the new feature; read `docs/FRUITS.md` and `docs/DECISIONS.md` ("Fruits: ...") first. The rest of this paragraph is true of the issue and the evening check only.
+
+The design constraint that shaped the issue and the evening check: **the backend never calls an AI API.** All the
 thinking runs as two scheduled tasks on Eli's Claude account, which write straight into MongoDB
 Atlas. The backend reads, grades, schedules reviews and serves the app. Zero Anthropic API spend.
 

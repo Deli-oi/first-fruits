@@ -601,6 +601,7 @@ function home(){
   <button type="button" class="row" onclick="go('evening')"><div class="t"><span>Evening Check</span><small>10:30 pm</small></div><div class="p">${DATA.summary?esc(DATA.summary.split('\n')[0]):left+' left over, done detected from your sources'}</div></button>
   <button type="button" class="row" onclick="go('jarvis')"><div class="t"><span>Jarvis</span><small>on request</small></div><div class="p">Voice rundown. Silent until you tap it.</div></button></div>
   <h2>Sources</h2><div class="list">
+  <button type="button" class="row" onclick="openFruits()"><div class="t"><span>Fruits</span><small></small></div><div class="p">Your connected sources and today’s briefing</div></button>
   <button type="button" class="row" onclick="go('mail')"><div class="t"><span>Mail</span><small>${mail.length}</small></div><div class="p">${esc(mail[0]?mail[0].subject:'Nothing new')}</div></button>
   <button type="button" class="row" onclick="go('log')"><div class="t"><span>Day log</span><small>${(DATA.notes||[]).length}</small></div><div class="p">${esc((DATA.notes||[])[0]?(DATA.notes||[]).slice(-1)[0].text:'Anything you want tonight to act on')}</div></button>
   <button type="button" class="row" onclick="openArchive()"><div class="t"><span>Archive</span><small>${archList?archList.length:''}</small></div><div class="p">Every past issue, kept</div></button>
@@ -1010,8 +1011,82 @@ function sampleGuard(key,label){
     <button type="button" class="cta" onclick="boot()">Try again</button>
     <button type="button" class="cta ghost" onclick="go('settings')">Open settings</button></div>`;
 }
+/* Fruits: the sources the app tracks for one person, and today's briefing built from them.
+   Everything here is that person's own. Only the ask and the on/off choice can be changed from
+   this screen; what a fruit is allowed to do is fixed on the server. */
+let fr={loading:false,err:'',msg:'',briefing:null,briefMsg:'',mine:[],templates:[],conns:[]};
+async function openFruits(){
+  go('fruits');
+  if(!live){fr.err='Connect a server to see your fruits.';render();return}
+  await loadFruits();
+}
+async function loadFruits(){
+  fr.loading=true;fr.err='';render();
+  const get=async p=>api(p).then(r=>r.json());
+  try{
+    [fr.templates,fr.mine,fr.conns]=await Promise.all([get('/fruit-templates'),get('/me/fruits'),get('/me/connections')]);
+  }catch(e){fr.err='Your fruits did not load: '+String(e.message||e)}
+  try{fr.briefing=await get('/fruits/today');fr.briefMsg=''}
+  catch(e){fr.briefing=null;fr.briefMsg=e.status===404?'No briefing has been built yet today.':'The briefing did not load: '+String(e.message||e)}
+  fr.loading=false;render();
+}
+async function frAct(path,method,body,okMsg){
+  fr.msg='';
+  try{await api(path,{method:method,body:body?JSON.stringify(body):undefined});fr.msg=okMsg||''}
+  catch(e){fr.msg='That did not work: '+String(e.status===422?'check what you entered':(e.message||e))}
+  await loadFruits();
+}
+const frVal=id=>{const el=document.getElementById(id);return el?el.value:''};
+function frSave(kind){return frAct('/me/fruits/'+encodeURIComponent(kind),'PUT',{ask:frVal('fa-'+kind)},'Saved.')}
+function frAdd(kind){return frAct('/me/fruits/'+encodeURIComponent(kind),'PUT',{},'Added.')}
+function frRemove(kind){return frAct('/me/fruits/'+encodeURIComponent(kind),'DELETE',null,'Removed.')}
+function frIcs(){return frAct('/me/connect/ics','POST',{url:frVal('fc-ics').trim()},'Calendar link saved.')}
+function frGmail(){return frAct('/me/connect/gmail','POST',{user:frVal('fc-gu').trim(),app_password:frVal('fc-gp')},'Email connected.')}
+function frDisconnect(ref){return frAct('/connect/'+encodeURIComponent(ref),'DELETE',null,'Disconnected.')}
+async function frGoogle(){
+  try{const r=await api('/connect/google/start').then(x=>x.json());location.href=r.url}
+  catch(e){fr.msg='Google sign-in is not set up on the server yet.';render()}
+}
+const FR_REF={'google-calendar':'conn_gcal','ics-calendar':'conn_ics','gmail-imap':'conn_gmail'};
+function frConnect(t){
+  const ref=FR_REF[t.kind];if(!ref)return '';
+  if((fr.conns||[]).includes(ref))
+    return `<p class="sub">Connected.</p><button type="button" class="cta ghost" onclick="frDisconnect('${ref}')">Disconnect ${esc(t.title)}</button>`;
+  if(t.kind==='google-calendar')
+    return `<button type="button" class="cta" onclick="frGoogle()">Sign in with Google</button>`;
+  if(t.kind==='ics-calendar')
+    return `<div class="inrow"><input id="fc-ics" type="url" inputmode="url" aria-label="Private calendar address" placeholder="https://calendar.google.com/…/basic.ics" autocomplete="off"><button type="button" onclick="frIcs()">Save link</button></div>`;
+  return `<div class="inrow"><input id="fc-gu" type="email" aria-label="Email address" placeholder="you@gmail.com" autocomplete="off"></div>
+    <div class="inrow"><input id="fc-gp" type="password" aria-label="App password" placeholder="App password" autocomplete="off"><button type="button" onclick="frGmail()">Connect</button></div>`;
+}
+function fruits(){
+  if(fr.loading&&!fr.templates.length)return bar('home')+`<div class="wrap center"><p class="sub" aria-live="polite">Loading…</p></div>`;
+  const title=k=>((fr.templates.find(t=>t.kind===k)||{}).title)||k;
+  const b=fr.briefing;
+  const todayBlock=b?`<h2>Today</h2>
+    ${(b.sections||[]).map(s=>`<h3>${esc(title(s.fruit))}</h3>${s.ai_written?'<p class="kind">AI-written</p>':''}
+      ${String(s.text).split(/\n\s*\n/).map(x=>`<p style="white-space:pre-line">${esc(x)}</p>`).join('')}${s.note?`<p class="sub">${esc(s.note)}</p>`:''}`).join('')}
+    ${b.day_note?`<h3>How the day fits</h3><p>${esc(b.day_note)}</p>`:''}
+    ${b.skip_note?`<p class="err">${esc(b.skip_note)}</p>`:''}`
+    :`<h2>Today</h2><p class="sub">${esc(fr.briefMsg||'')}</p>`;
+  const mine=n=>(fr.mine||[]).find(m=>m.name===n);
+  const list=(fr.templates||[]).map(t=>{
+    const m=mine(t.kind);
+    return `<div class="note"><h3>${esc(t.title)}</h3><p class="sub">${esc(t.description)} Needs: ${esc(t.needs)}.</p>
+    ${m?`<label class="sub" for="fa-${esc(t.kind)}">How to use it</label>
+      <textarea id="fa-${esc(t.kind)}" class="ta" maxlength="1000">${esc(m.ask)}</textarea>
+      <button type="button" class="cta" onclick="frSave('${esc(t.kind)}')">Save</button>
+      ${frConnect(t)}
+      <button type="button" class="cta ghost" onclick="frRemove('${esc(t.kind)}')">Remove ${esc(t.title)}</button>`
+    :`<button type="button" class="cta" onclick="frAdd('${esc(t.kind)}')">Add ${esc(t.title)}</button>`}</div>`}).join('');
+  return bar('home')+`<div class="wrap note"><h1>Fruits</h1>
+  <p class="sub">The sources that shape your day. Each one is read-only.</p>
+  ${fr.err?`<p class="err">${esc(fr.err)}</p>`:''}
+  ${fr.msg?`<p class="sub" role="status">${esc(fr.msg)}</p>`:''}
+  ${todayBlock}<h2>Your fruits</h2>${list||'<p class="empty">Nothing to show yet.</p>'}</div>`;
+}
 function render(){
-  const v={home,wake,issue,recall,review,today,evening,mail,files,jarvis,settings,archive,log:logView}[view];
+  const v={home,wake,issue,recall,review,today,evening,mail,files,jarvis,settings,archive,fruits,log:logView}[view];
   const jot=view==='log'?'':'<button type="button" class="jot" onclick="go(\'log\')">Note</button>';
   $('#app').innerHTML=banner()+v()+jot;
   paintVoice();
