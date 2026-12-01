@@ -44,6 +44,7 @@ class FruitManifest(BaseModel):
     name: str = Field(pattern=SLUG)
     description: str = Field(min_length=1, max_length=300)
     user_id: str = Field(pattern=SNAKE)  # whose fruit this is; every fruit belongs to one user
+    handler: str = Field(default="", pattern=r"^([a-z][a-z0-9-]{0,62})?$")  # code that runs it; blank = same as name
     mode: Literal["read", "write"] = "read"
     enabled: bool = True
     auth: FruitAuth = Field(default_factory=FruitAuth)

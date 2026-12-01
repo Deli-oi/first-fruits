@@ -115,6 +115,6 @@ async def run_morning(
             )
             continue
         runnable.append(m)
-    done = await asyncio.gather(*(_run_one(m, handlers.get(m.name), max_chars) for m in runnable))
+    done = await asyncio.gather(*(_run_one(m, handlers.get(m.handler or m.name), max_chars) for m in runnable))
     report.results.extend(done)
     return report

@@ -18,6 +18,10 @@ COLLECTIONS = (
     "readings",
     "runlog",
     "fruit_briefings",
+    "fruit_user_keys",
+    "fruit_secrets",
+    "fruit_audit",
+    "fruit_oauth_state",
 )
 
 _client: AsyncMongoClient | None = None
@@ -46,6 +50,11 @@ async def ensure_indexes(db: AsyncDatabase) -> None:
     await db.summaries.create_index("date", unique=True)
     await db.skips.create_index("date")
     await db.fruit_briefings.create_index([("user_id", 1), ("date", 1)], unique=True)
+    await db.fruit_user_keys.create_index("user_id", unique=True)
+    await db.fruit_secrets.create_index([("user_id", 1), ("ref", 1)], unique=True)
+    await db.fruit_audit.create_index([("user_id", 1)])
+    await db.fruit_oauth_state.create_index("state", unique=True)
+    await db.fruit_oauth_state.create_index("expires_at", expireAfterSeconds=0)
     await db.notes.create_index([("date", 1), ("at", 1)])
     await db.day_log.create_index("date", unique=True)
     await db.readings.create_index("date", unique=True)

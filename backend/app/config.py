@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.6-flash"  # pin an explicit id; floating aliases get rerouted
     gemini_fallback_model: str = "gemini-3.5-flash-lite"
     gemini_retries: int = 3  # per model, with backoff, on 429 and 5xx
+    google_client_id: str = ""  # from your Google Cloud OAuth client; needed to connect Google Calendar
+    google_client_secret: str = ""
+    google_redirect_uri: str = ""  # https://<host>/connect/google/callback, registered in Google Cloud
     default_user_id: str = "eli"  # the user the single API token belongs to, until accounts exist
     fruits_dir: str = "app/fruits/manifests"  # folder of fruit manifests (YAML), relative to the backend folder
     fruit_text_max_chars: int = 4000  # one fruit's output is cut to this so no fruit floods the prompt

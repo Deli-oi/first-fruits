@@ -14,6 +14,8 @@ from .briefing import build_briefing
 from .config import get_settings
 from .daylog import day_log_markdown
 from .db import close_client, ensure_indexes, get_db
+from .fruits import google_oauth
+from .fruits.connections import ConnectionError_, ConnectionVault
 from .fruits.store import InMemoryFruitStore, MongoFruitStore
 from .llm import fish_speech
 from .models import (
@@ -146,12 +148,76 @@ def app_page() -> FileResponse:
 @app.get("/fruits/today", dependencies=auth)
 async def fruits_today() -> dict:
     """This user's briefing for today: one section per fruit, plus what was skipped and why."""
-    cfg = get_settings()
-    store = _memory_fruits if cfg.store == "memory" else MongoFruitStore(get_db())
-    doc = await store.get_briefing(cfg.default_user_id, today())
+    doc = await _fruit_store().get_briefing(get_settings().default_user_id, today())
     if doc is None:
         raise HTTPException(status_code=404, detail="no briefing for today yet")
     return doc
+
+
+def _fruit_store():
+    cfg = get_settings()
+    return _memory_fruits if cfg.store == "memory" else MongoFruitStore(get_db())
+
+
+def _vault() -> ConnectionVault:
+    cfg = get_settings()
+    try:
+        return ConnectionVault(cfg.token_enc_key, _fruit_store())
+    except ConnectionError_ as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.get("/connect/google/start", dependencies=auth)
+async def connect_google_start() -> dict:
+    """Begin connecting Google Calendar. Returns the Google sign-in address to open."""
+    cfg = get_settings()
+    if not (cfg.google_client_id and cfg.google_client_secret and cfg.google_redirect_uri):
+        raise HTTPException(status_code=503, detail="Google sign-in is not configured on this server")
+    verifier, challenge = google_oauth.new_pkce()
+    state = secrets.token_urlsafe(32)
+    expires = datetime.now(timezone.utc) + timedelta(minutes=10)
+    await _fruit_store().put_oauth_state(
+        state, {"state": state, "user_id": cfg.default_user_id, "verifier": verifier, "expires_at": expires}
+    )
+    url = google_oauth.build_auth_url(cfg.google_client_id, cfg.google_redirect_uri, state, challenge)
+    return {"url": url}
+
+
+@app.get("/connect/google/callback")
+async def connect_google_callback(code: str = "", state: str = "", error: str = "") -> RedirectResponse:
+    """Google sends the browser back here. The state value, not a login, says which user began it."""
+    cfg = get_settings()
+    row = await _fruit_store().pop_oauth_state(state) if state else None
+    if row is None:
+        raise HTTPException(status_code=400, detail="unknown or already used sign-in state")
+    expires = row["expires_at"]
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    if expires < datetime.now(timezone.utc):
+        raise HTTPException(status_code=400, detail="sign-in expired; start again")
+    if error or not code:
+        return RedirectResponse("/?connect=cancelled", status_code=303)
+    try:
+        secret = await google_oauth.exchange_code(
+            cfg.google_client_id, cfg.google_client_secret, cfg.google_redirect_uri, code, row["verifier"]
+        )
+    except google_oauth.GoogleAuthError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    await _vault().save(row["user_id"], "conn_gcal", secret, reason="connected Google Calendar")
+    return RedirectResponse("/?connect=google", status_code=303)
+
+
+@app.delete("/connect/{ref}", dependencies=auth)
+async def disconnect(ref: str) -> dict:
+    """Forget one connection. The stored secret is deleted, and the deletion is logged."""
+    await _vault().revoke(get_settings().default_user_id, ref)
+    return {"ok": True}
+
+
+@app.get("/connect/audit", dependencies=auth)
+async def connection_audit() -> list[dict]:
+    """Who read which connection and why. Never holds a secret."""
+    return await _fruit_store().list_audit(get_settings().default_user_id)
 
 
 @app.get("/health")

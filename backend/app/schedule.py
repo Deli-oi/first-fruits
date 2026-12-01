@@ -98,6 +98,7 @@ async def build_fruit_briefings() -> None:
     from pathlib import Path
 
     from .fruits import load_manifests
+    from .fruits.connections import ConnectionVault
     from .fruits.briefing import build_briefing
     from .fruits.registry import build_handlers
     from .fruits.store import MongoFruitStore
@@ -109,12 +110,17 @@ async def build_fruit_briefings() -> None:
     db = get_db()
     store = MongoStore(db)
     loaded = load_manifests(Path(s.fruits_dir))
-    handlers = build_handlers(today, store.get_readings, fetch_sections)
+    fruit_store = MongoFruitStore(db)
+    vault = ConnectionVault(s.token_enc_key, fruit_store) if s.token_enc_key else None
+    handlers = build_handlers(
+        today, store.get_readings, fetch_sections, vault=vault, tz=s.timezone,
+        google_client_id=s.google_client_id, google_client_secret=s.google_client_secret,
+    )
     complete = gemini_complete if s.gemini_api_key else None
     day = today()
     for user_id in sorted({m.user_id for m in loaded.manifests}):
         await build_briefing(
-            user_id, day, loaded.manifests, handlers, complete, MongoFruitStore(db),
+            user_id, day, loaded.manifests, handlers, complete, fruit_store,
             max_chars=s.fruit_text_max_chars,
         )
 
